@@ -1,0 +1,6 @@
+# Direct dependencies of the experiments and of the SafeSADF submodule, at the
+# versions the results were produced with (results/env.txt lists all packages).
+PyYAML==6.0.4
+numpy==2.5.5
+scipy==1.18.1
+pymoo==0.6.2

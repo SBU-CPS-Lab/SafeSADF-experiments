@@ -1,0 +1,10 @@
+This repository includes two git submodules, each under its own license:
+
+- SafeSADF/ (https://github.com/SBU-CPS-Lab/SafeSADF), BSD 3-Clause;
+- SafeDSE/ (https://github.com/SBU-CPS-Lab/SafeDSE), BSD 3-Clause.
+
+SafeSADF's analysis kernel, SDF3 (https://github.com/TUE-EE-ES/SDF3), is
+distributed under the GNU GPL version 3. It is fetched and built by
+SafeSADF/tools/build_sdf3.sh and is not part of this repository. Models of
+SDF3's testbench that some experiments use are read from that build at run
+time and are not copied here.

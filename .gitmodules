@@ -1,0 +1,6 @@
+[submodule "SafeSADF"]
+	path = SafeSADF
+	url = https://github.com/SBU-CPS-Lab/SafeSADF.git
+[submodule "SafeDSE"]
+	path = SafeDSE
+	url = https://github.com/SBU-CPS-Lab/SafeDSE.git
