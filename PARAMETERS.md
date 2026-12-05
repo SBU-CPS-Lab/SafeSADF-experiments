@@ -14,6 +14,7 @@ repository.
 | Execution times | Src 1, P 10, B 10, D 2, K 1 | **illustrative**; the same as `SafeSADF/data/modes/WCETs.xml` |
 | Takeover time of B | 25 (start-up, state restore and computation) | **illustrative**; `takeover_P` in `SafeSADF/data/modes/WCETs.xml` |
 | Fault hypotheses | hot: no fault scenario; cold: single fault (one takeover, then the backup stays active); cold unrestricted: takeovers may repeat | the models of `exp_conf.py` |
+| Timeline of the conference figure (`s0_trace.csv`) | the cold model's sequence: 3 nominal iterations, the iteration of the fault (nominal timing, its output lost), the takeover iteration, 3 post-fault iterations; process safety time 50 | figure choices, **illustrative**: the counts only set how much of the timeline is drawn; the PST is above the latency (43) so that the figure shows a takeover that succeeds, and no result depends on it |
 | Tolerance of SDF3's figures | relative 1e-5 (six significant digits) | `SafeSADF/src/safesadf/evaluate/sdf3_backend.py` (`Sdf3Backend.rel_tol`) |
 
 ## Shared by C1, C2, C3 and C6: platform, problems and designs (conference)

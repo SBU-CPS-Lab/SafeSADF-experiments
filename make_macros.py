@@ -197,6 +197,18 @@ def latency_gate(row: dict, where: str) -> bool:
     return True
 
 
+# Narrow library table. Abbreviations are for the table only. Sources as in
+# SafeSADF docs/patterns.md (pattern library table); Koopman's doer/checker and
+# dual two-channel names come from his lecture slides, which the paper does not cite.
+LIB_SHORT = {"duplex_standby": "Duplex", "doer_checker_failsafe": "Doer/checker",
+             "tmr_two_of_three": "TMR", "recovery_block": "Recovery block",
+             "dual_two_of_two_standby": "Dual 2oo2", "degraded_fallback": "Degraded"}
+LIB_VARIANT = {"default": "--"}
+LIB_SOURCE = {"duplex_standby": "Arm.\\ 7.3, Koop.", "doer_checker_failsafe": "Koop.",
+              "tmr_two_of_three": "Arm.\\ 7.5, IEC, Koop.", "recovery_block": "Arm.\\ 8.6",
+              "dual_two_of_two_standby": "Koop.", "degraded_fallback": "Arm.\\ 7.10, Presch."}
+
+
 def conf_c1a(p: Paper) -> None:
     rows = read(paths.CONF_RESULTS / "c1a_library.csv")
     out = []
@@ -225,8 +237,31 @@ def conf_c1a(p: Paper) -> None:
                     "cards": r["cards"], "cost": r["cost_total"],
                     "latency_per_unit": " ".join(f"{u}:{v}" for u, v in lat.items())})
     p.macro("LibDesigns", len(out))
+    # counts the text needs
+    records = sorted({o["pattern"] for o in out})
+    p.macro("LibRecords", len(records))
+    p.macro("LibMultiVariantRecords",
+            sum(len({o["variant"] for o in out if o["pattern"] == r}) > 1 for r in records))
+    for v in ("hot", "warm", "cold"):
+        p.macro(f"Lib{camel(v)}Variants", sum(o["variant"] == v for o in out))
+    p.macro("LibRecordsWithTakeover", len({o["pattern"] for o in out if o["takeover"] != ""}))
     if out:
         p.data("c1a_library.csv", out, list(out[0]))
+        # narrow variant for one column: abbreviated names, a source column,
+        # no period and cost columns (both stay in the full table and the CSV)
+        lines = [r"\begin{tabular}{llrrrrrl}", r"\toprule",
+                 r"Pattern & Var. & Nom. & Take. & Post & Lat. & Cards & Source \\", r"\midrule"]
+        for o in out:
+            if o["pattern"] not in LIB_SHORT:
+                warn(f"c1a_library.csv: no abbreviation for pattern {o['pattern']}")
+            cells = [LIB_SHORT.get(o["pattern"], o["pattern"].replace("_", r"\_")),
+                     LIB_VARIANT.get(o["variant"], o["variant"])] + \
+                [frac(o[k]) if o[k] != "" else "--" for k in ("nominal", "takeover", "post",
+                                                              "latency")] + \
+                [o["cards"], LIB_SOURCE.get(o["pattern"], "--")]
+            lines.append(" & ".join(str(c) for c in cells) + r" \\")
+        lines += [r"\bottomrule", r"\end{tabular}"]
+        p.table("c1a_library_narrow.tex", lines)
         lines = [r"\begin{tabular}{llrrrrrrr}", r"\toprule",
                  r"Pattern & Variant & Nominal & Takeover & Post & Period & Latency & Cards & Cost \\",
                  r"\midrule"]
@@ -256,6 +291,11 @@ def conf_c1b(p: Paper) -> None:
     p.macro("PairDesigns", len(designs))
     p.macro("PairNoDesigns", len(nod))
     p.macro("PairRows", len(rows))
+    if designs:
+        cards = [int(r["cards"]) for r in designs]
+        p.macro("PairCardsMin", min(cards))
+        p.macro("PairCardsMax", max(cards))
+    pair_rows: list[dict] = []     # cold against hot on one binding
     for pattern in sorted({r["pattern"] for r in rows}):
         name = "Pair" + camel(pattern)
         b = {r["binding"] for r in rows if r["pattern"] == pattern}
@@ -284,6 +324,20 @@ def conf_c1b(p: Paper) -> None:
             p.macro(f"{name}ColdFasterMedianPct", pct(sorted(red)[len(red) // 2]))
             p.macro(f"{name}ColdFasterLatencyMin", frac(min(dl)))
             p.macro(f"{name}ColdFasterLatencyMax", frac(max(dl)))
+        if pairs:
+            p.macro(f"{name}ColdFasterPct", pct(Fraction(len(faster), len(pairs))))
+        p.macro(f"{name}NoDesignPct", pct(Fraction(sum(r["pattern"] == pattern for r in nod),
+                                                 sum(r["pattern"] == pattern for r in rows))))
+        for h, c in pairs:
+            hn, cn = Fraction(h["nominal_period_exact"]), Fraction(c["nominal_period_exact"])
+            hl = Fraction(h["latency_max_exact"] or 0)
+            cl = Fraction(c["latency_max_exact"] or 0)
+            pair_rows.append({"pattern": pattern, "binding": c["binding"], "cards": c["cards"],
+                              "hot_nominal": float(hn), "cold_nominal": float(cn),
+                              "gain_pct": float(100 * (1 - cn / hn)),
+                              "hot_latency": float(hl), "cold_latency": float(cl),
+                              "added_latency": float(cl - hl),
+                              "cold_spare_shares": c["spare_shares_other"] == "True"})
         slower = sum(Fraction(c["nominal_period_exact"]) > Fraction(h["nominal_period_exact"])
                      for h, c in pairs)
         p.macro(f"{name}ColdSlower", slower)
@@ -307,6 +361,61 @@ def conf_c1b(p: Paper) -> None:
             "binding": r["binding"]} for k, r in sorted(best.items())]
     if out:
         p.data("c1b_best.csv", out, list(out[0]))
+    if pair_rows:
+        p.data("c1b_pairs.csv", pair_rows, list(pair_rows[0]))
+
+
+# The output instants of the cold duplex across a takeover (Fig. 2).
+TRACE_BEFORE, TRACE_AFTER = 3, 3     # nominal iterations before the loss, post-fault after
+TRACE_PST = 50                       # illustrative (PARAMETERS.md); a figure choice, no input of a result
+
+
+def conf_trace(p: Paper) -> None:
+    """Self-timed output instants of the S0 cold model for the sequence
+    nominal^n, lost, takeover, active^m, from the exact max-plus matrices of
+    `safesadf.check.maxplus` on the plain model of exp_conf (every token at 0).
+    The iteration of the fault runs with nominal timing and its output does not
+    count; the takeover latency is the interval between the last correct output
+    before the loss and the first one after it (docs/design.md, takeover latency)."""
+    rows = [r for r in read(paths.CONF_RESULTS / "s0_duplex.csv") if r["model"] == "cold"]
+    if not rows or not validated(rows[0], "s0_duplex.csv model=cold (trace)"):
+        return
+    import exp_conf
+    from safesadf.check import maxplus
+    plain = exp_conf._plain_model("cold")
+    mat = {s: maxplus.scenario_matrix(sc, s) for s, sc in plain["scenarios"].items()}
+    if any(set(m) != {"core"} for m in mat.values()):
+        warn("trace: a scenario of the cold model holds more than the core token; skipped")
+        return
+    step = {s: Fraction(m["core"]["core"]) for s, m in mat.items()}   # one iteration's time
+    mu = step["normal"]
+    seq = [("normal", "nominal", True)] * TRACE_BEFORE + [("normal", "fault", False),
+           ("takeover", "takeover", True)] + [("active", "post", True)] * TRACE_AFTER
+    t = Fraction(0)
+    out, last_ok, first_after = [], None, None
+    for i, (scen, role, counted) in enumerate(seq, 1):
+        start, t = t, t + step[scen]
+        if counted and role == "nominal":
+            last_ok = t
+        if counted and role != "nominal" and first_after is None:
+            first_after = t
+        out.append({"iteration": i, "scenario": scen, "role": role, "start": float(start),
+                    "output": float(t), "counted": counted, "due_nominal": float(i * mu),
+                    "late": float(t - i * mu) if counted else ""})
+    latency = first_after - last_ok
+    ref = p.macros.get("LibDuplexStandbyColdLatency")
+    if ref is not None and str(latency) != ref:
+        warn(f"trace: interval {latency} differs from the library's cold duplex latency {ref}")
+    p.macro("SmokeTraceNominalBefore", TRACE_BEFORE)
+    p.macro("SmokeTracePostAfter", TRACE_AFTER)
+    p.macro("SmokeTraceNominalPeriod", mu)
+    p.macro("SmokeTraceLastBefore", last_ok)
+    p.macro("SmokeTraceLostAt", int(out[TRACE_BEFORE]["output"]))
+    p.macro("SmokeTraceFirstAfter", first_after)
+    p.macro("SmokeTraceLatency", latency)
+    p.macro("SmokeTracePst", TRACE_PST)
+    p.data("s0_trace.csv", out, ["iteration", "scenario", "role", "start", "output", "counted",
+                                 "due_nominal", "late"])
 
 
 def _c2_lookup(rows: list[dict]) -> dict:
@@ -853,6 +962,7 @@ def main() -> int:
         setup(paper)
     conf_s0(conf)
     conf_c1a(conf)
+    conf_trace(conf)
     conf_c1b(conf)
     conf_c2(conf)
     conf_c3(conf)
