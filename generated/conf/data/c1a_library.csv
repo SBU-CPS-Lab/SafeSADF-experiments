@@ -1,0 +1,11 @@
+pattern,variant,nominal,takeover,post,period,latency,cards,cost,latency_per_unit
+duplex_standby,hot,14,,14,14,14,4,938,f1:14
+duplex_standby,warm,14,29,14,14,43,4,938,f1:43
+duplex_standby,cold,14,29,14,14,43,4,938,f1:43
+doer_checker_failsafe,default,13,,3,13,15,3,697,f1:15
+tmr_two_of_three,default,14,,14,14,14,5,2351,f1:14 f2:14 f3:14
+recovery_block,default,14,20,16,16,36,4,936,f1:36
+dual_two_of_two_standby,hot,20,,20,20,20,6,2885,f1:20 f2:20 f3:20 f4:20
+dual_two_of_two_standby,cold,20,50,20,20,63,6,2885,f1:63 f2:63 f3:20 f4:20
+degraded_fallback,hot,14,,8,14,14,4,938,f1:14
+degraded_fallback,cold,14,10,8,14,24,4,938,f1:24

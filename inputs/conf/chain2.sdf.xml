@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<!-- A chain Src -> P1 -> P2 -> K: two protected actors in series, for the
+     enumeration of bindings in which a spare may share a card with the other
+     actor's channels. The structure extends SafeSADF's reference chain
+     (SafeSADF/data/library/chain.sdf.xml) by one actor; illustrative. -->
+<sdf3 version="1.0" type="sdf">
+  <applicationGraph name="chain2">
+    <sdf name="chain2" type="Chain2">
+      <actor name="Src" type="Src">
+        <port name="o" type="out" rate="1"/>
+      </actor>
+      <actor name="P1" type="P1">
+        <port name="i" type="in" rate="1"/>
+        <port name="o" type="out" rate="1"/>
+      </actor>
+      <actor name="P2" type="P2">
+        <port name="i" type="in" rate="1"/>
+        <port name="o" type="out" rate="1"/>
+      </actor>
+      <actor name="K" type="K">
+        <port name="i" type="in" rate="1"/>
+      </actor>
+      <channel name="c1" srcActor="Src" srcPort="o" dstActor="P1" dstPort="i"/>
+      <channel name="c2" srcActor="P1" srcPort="o" dstActor="P2" dstPort="i"/>
+      <channel name="c3" srcActor="P2" srcPort="o" dstActor="K" dstPort="i"/>
+    </sdf>
+  </applicationGraph>
+</sdf3>

@@ -119,6 +119,22 @@ def s0() -> int:
     return run_all(table, ({"model": m} for m in MODELS), _run_s0)
 
 
+def _lazy(module: str, name: str):
+    def run() -> int:
+        import importlib
+        return getattr(importlib.import_module(module), name)()
+    return run
+
+
 EXPERIMENTS = {
     "s0": ("duplex standby model: hot, cold, cold unrestricted (seconds)", s0),
+    "c1a": ("pattern library on the reference chain, card layout (seconds)",
+            _lazy("conf_library", "c1a")),
+    "c1b": ("two protected actors, every binding onto 2 to 4 cards (minutes)",
+            _lazy("conf_library", "c1b")),
+    "c2": ("risk figure over the coverage, beta, rate and PST grid (minutes)",
+           _lazy("conf_library", "c2")),
+    "c3": ("risk figure against IEC 61508-6 closed forms (seconds)", _lazy("conf_iec", "c3")),
+    "c6": ("cost of the analysis against protected actors and fault units (minutes)",
+           _lazy("conf_scaling", "c6")),
 }

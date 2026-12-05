@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Execution times of the chain Src -> P1 -> P2 -> K (chain2.sdf.xml). P1 and
+     P2 have task types of their own, so that each is developed (and costed)
+     separately, with the times of P in library_WCETs.xml: mode `default` the
+     values of SafeSADF/data/library/WCETs.xml, mode `slow` twice those values.
+     All values are illustrative. -->
+<WCET_table>
+  <mapping task_type="Src">
+    <wcet processor="default" mode="default" wcet="1"/>
+    <wcet processor="default" mode="slow" wcet="2"/>
+  </mapping>
+  <mapping task_type="K">
+    <wcet processor="default" mode="default" wcet="1"/>
+    <wcet processor="default" mode="slow" wcet="2"/>
+  </mapping>
+  <mapping task_type="P1">
+    <wcet processor="default" mode="default" wcet="10"/>
+    <wcet processor="default" mode="slow" wcet="20"/>
+  </mapping>
+  <mapping task_type="detector_P1">
+    <wcet processor="default" mode="default" wcet="2"/>
+    <wcet processor="default" mode="slow" wcet="4"/>
+  </mapping>
+  <mapping task_type="standby_P1">
+    <wcet processor="default" mode="default" wcet="3"/>
+    <wcet processor="default" mode="slow" wcet="6"/>
+  </mapping>
+  <mapping task_type="takeover_P1">
+    <wcet processor="default" mode="default" wcet="25"/>
+    <wcet processor="default" mode="slow" wcet="50"/>
+  </mapping>
+  <mapping task_type="checker_P1">
+    <wcet processor="default" mode="default" wcet="3"/>
+    <wcet processor="default" mode="slow" wcet="6"/>
+  </mapping>
+  <mapping task_type="voter_P1">
+    <wcet processor="default" mode="default" wcet="2"/>
+    <wcet processor="default" mode="slow" wcet="4"/>
+  </mapping>
+  <mapping task_type="alternate_P1">
+    <wcet processor="default" mode="default" wcet="12"/>
+    <wcet processor="default" mode="slow" wcet="24"/>
+  </mapping>
+  <mapping task_type="acceptance_P1">
+    <wcet processor="default" mode="default" wcet="2"/>
+    <wcet processor="default" mode="slow" wcet="4"/>
+  </mapping>
+  <mapping task_type="recovery_P1">
+    <wcet processor="default" mode="default" wcet="16"/>
+    <wcet processor="default" mode="slow" wcet="32"/>
+  </mapping>
+  <mapping task_type="selector_P1">
+    <wcet processor="default" mode="default" wcet="1"/>
+    <wcet processor="default" mode="slow" wcet="2"/>
+  </mapping>
+  <mapping task_type="fallback_P1">
+    <wcet processor="default" mode="default" wcet="4"/>
+    <wcet processor="default" mode="slow" wcet="8"/>
+  </mapping>
+  <mapping task_type="fallback_takeover_P1">
+    <wcet processor="default" mode="default" wcet="6"/>
+    <wcet processor="default" mode="slow" wcet="12"/>
+  </mapping>
+  <mapping task_type="executive_P1">
+    <wcet processor="default" mode="default" wcet="2"/>
+    <wcet processor="default" mode="slow" wcet="4"/>
+  </mapping>
+  <mapping task_type="P2">
+    <wcet processor="default" mode="default" wcet="10"/>
+    <wcet processor="default" mode="slow" wcet="20"/>
+  </mapping>
+  <mapping task_type="detector_P2">
+    <wcet processor="default" mode="default" wcet="2"/>
+    <wcet processor="default" mode="slow" wcet="4"/>
+  </mapping>
+  <mapping task_type="standby_P2">
+    <wcet processor="default" mode="default" wcet="3"/>
+    <wcet processor="default" mode="slow" wcet="6"/>
+  </mapping>
+  <mapping task_type="takeover_P2">
+    <wcet processor="default" mode="default" wcet="25"/>
+    <wcet processor="default" mode="slow" wcet="50"/>
+  </mapping>
+  <mapping task_type="checker_P2">
+    <wcet processor="default" mode="default" wcet="3"/>
+    <wcet processor="default" mode="slow" wcet="6"/>
+  </mapping>
+  <mapping task_type="voter_P2">
+    <wcet processor="default" mode="default" wcet="2"/>
+    <wcet processor="default" mode="slow" wcet="4"/>
+  </mapping>
+  <mapping task_type="alternate_P2">
+    <wcet processor="default" mode="default" wcet="12"/>
+    <wcet processor="default" mode="slow" wcet="24"/>
+  </mapping>
+  <mapping task_type="acceptance_P2">
+    <wcet processor="default" mode="default" wcet="2"/>
+    <wcet processor="default" mode="slow" wcet="4"/>
+  </mapping>
+  <mapping task_type="recovery_P2">
+    <wcet processor="default" mode="default" wcet="16"/>
+    <wcet processor="default" mode="slow" wcet="32"/>
+  </mapping>
+  <mapping task_type="selector_P2">
+    <wcet processor="default" mode="default" wcet="1"/>
+    <wcet processor="default" mode="slow" wcet="2"/>
+  </mapping>
+  <mapping task_type="fallback_P2">
+    <wcet processor="default" mode="default" wcet="4"/>
+    <wcet processor="default" mode="slow" wcet="8"/>
+  </mapping>
+  <mapping task_type="fallback_takeover_P2">
+    <wcet processor="default" mode="default" wcet="6"/>
+    <wcet processor="default" mode="slow" wcet="12"/>
+  </mapping>
+  <mapping task_type="executive_P2">
+    <wcet processor="default" mode="default" wcet="2"/>
+    <wcet processor="default" mode="slow" wcet="4"/>
+  </mapping>
+</WCET_table>

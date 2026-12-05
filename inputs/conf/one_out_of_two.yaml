@@ -1,0 +1,35 @@
+# A 1oo2 group (IEC 61508-6:2010, Annex B, Figure B.6) as a pattern record
+# with modes: two identical channels and a voter that masks a faulty one.
+# It is the record of SafeSADF/tests/test_risk.py (ONE_OUT_OF_TWO), used only
+# for the comparison with IEC's closed form B.3.3.2.2; it is appended to
+# SafeSADF/data/patterns_modes.yaml at run time. The library's duplex is not a
+# 1oo2 group, because its detector forwards the primary's result.
+id: one_out_of_two
+source: ["IEC 61508-6:2010, Annex B, Figure B.6 (1oo2 physical block diagram)"]
+description: "Two identical channels; a voter masks a faulty one. For the IEC comparison only."
+components:
+  - {role: replica, sil_offset: 0, wcet_type: "<owner>"}
+  - {role: voter, sil_offset: 0, wcet_type: "voter_<owner>"}
+edges:
+  - {from: owner, to: voter, tokens: 0}
+  - {from: replica, to: voter, tokens: 0}
+input_fanout: [replica]
+output_from: voter
+voter: explicit
+placement:
+  - {relation: DIFFERENT_FCR, members: [owner, replica], for: random_hw}
+  - {relation: DIFFERENT_FCR, members: [owner, voter], for: random_hw}
+achieves_sil: [1, 2, 3]
+covers_faults: [random_hw]
+failure_mode: masking
+recurring_cost_units: 3
+scenarios:
+  - {id: SC1, text: "A fault of one channel is masked by the other.", covers: random_hw, tactics: [Voting]}
+tactics: [Voting]
+sdf_compatible: true
+detector: voter
+variants:
+  default: {nominal: {}}
+reactions:
+  - {when_lost: [owner], post: {owner: "off"}, outcome: operational}
+  - {when_lost: [replica], post: {replica: "off"}, outcome: operational}

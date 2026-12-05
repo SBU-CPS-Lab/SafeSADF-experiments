@@ -8,9 +8,19 @@ paper is a macro generated here, never typed by hand.
 A row becomes a number only when it is validated:
 
 - a design row (it has a `check_ok` column) only when SafeSADF's independent
-  checker passed it;
+  checker passed it; a C2 row whose process safety time lies below a
+  takeover latency also when the checker failed exactly the `latency`
+  records of the units that the evaluator reports as late, and nothing
+  else (`latency_gate`);
+- a C1b binding that is no design (`no_design:spare_never_fires`) is
+  counted, not gated;
 - any other row according to its `validated_by` column: `exact` needs
   `sdf3_agrees`, SDF3's figures within its tolerance of the exact analysis.
+
+Expected values (hand values of SafeSADF's docs, the documented IEC
+comparison and risk example, SDF3's tolerances) are compared too, and a
+difference is a WARNING. Numbers for siunitx's `\num` are written as
+`5.37e-7`.
 
 Every row left out, every value that differs from its expected value and
 every row produced from a tool checkout with local changes is printed as a
@@ -50,6 +60,10 @@ class Paper:
             w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
             w.writeheader()
             w.writerows(rows)
+
+    def table(self, name: str, lines: list[str]) -> None:
+        (self.out / "tables").mkdir(parents=True, exist_ok=True)
+        (self.out / "tables" / name).write_text(HEADER + "\n" + "\n".join(lines) + "\n")
 
     def write(self) -> None:
         self.out.mkdir(parents=True, exist_ok=True)
@@ -132,6 +146,370 @@ def conf_s0(p: Paper) -> None:
         p.data("s0_duplex.csv", plot, ["model", "throughput", "period"])
 
 
+# ---------------------------------------------------------------------------
+# C1 to C6 (conference)
+# ---------------------------------------------------------------------------
+WORDS = {1: "One", 2: "Two", 3: "Three", 4: "Four", 8: "Eight", 16: "Sixteen",
+         32: "ThirtyTwo"}
+NO_DESIGN = "no_design:spare_never_fires"
+
+
+def sci(x: float, nd: int = 2) -> str:
+    """A number for siunitx's \\num: 5.37e-7."""
+    m, e = f"{float(x):.{nd}e}".split("e")
+    return f"{m}e{int(e)}"
+
+
+def frac(x: str | Fraction) -> str:
+    f = Fraction(x)
+    return str(f.numerator) if f.denominator == 1 else num(f, 2)
+
+
+def pct(x: float, nd: int = 1) -> str:
+    return f"{100 * float(x):.{nd}f}"
+
+
+def latency_gate(row: dict, where: str) -> bool:
+    """A design row with a process safety time below some of its takeover
+    latencies: it counts when every record the checker failed is the
+    `latency` record of a unit that the evaluator reports as late too (the
+    PST is missed, as the experiment intends), so that its `risk` record
+    passed."""
+    if row.get("tool_dirty") == "True":
+        warn(f"{where}: produced from a SafeSADF checkout with local changes")
+    if row["check_ok"] == "True":
+        return True
+    fails = json.loads(row["check_failed"])
+    late = set(json.loads(row["late"]))
+    units = set()
+    for f in fails:
+        m = re.fullmatch(r"latency \S+ on loss of (\S+): the takeover latency \S+ exceeds "
+                         r"the process safety time \S+", f)
+        if not m:
+            warn(f"{where}: the checker failed {f[:160]!r}; left out")
+            return False
+        units.add(m.group(1))
+    if units != late:
+        warn(f"{where}: the checker's late units {sorted(units)} differ from the "
+             f"evaluator's {sorted(late)}; left out")
+        return False
+    return True
+
+
+def conf_c1a(p: Paper) -> None:
+    rows = read(paths.CONF_RESULTS / "c1a_library.csv")
+    out = []
+    for r in rows:
+        where = f"c1a_library.csv {r['pattern']} {r['variant']}"
+        if not validated(r, where):
+            continue
+        if r["matches_expected"] != "True":
+            warn(f"{where}: mode periods {r['mode_periods_exact']} differ from the hand values "
+                 f"{r['expected_mode_periods']}")
+        m = json.loads(r["mode_periods_exact"])
+        lat = json.loads(r["latency_exact"])
+        take = [Fraction(v) for k, v in m.items() if k.startswith("takeover")]
+        post = [Fraction(v) for k, v in m.items() if k.startswith("post")]
+        name = "Lib" + camel(r["pattern"]) + camel(r["variant"])
+        p.macro(f"{name}Nominal", frac(m["nominal"]))
+        p.macro(f"{name}Period", frac(r["period_exact"]))
+        p.macro(f"{name}Takeover", frac(max(take)) if take else "--")
+        p.macro(f"{name}Post", frac(max(post)) if post else "--")
+        p.macro(f"{name}Latency", frac(r["latency_max_exact"]) if r["latency_max_exact"] else "--")
+        p.macro(f"{name}Cards", r["cards"])
+        p.macro(f"{name}Cost", r["cost_total"])
+        out.append({"pattern": r["pattern"], "variant": r["variant"], "nominal": m["nominal"],
+                    "takeover": max(take) if take else "", "post": max(post) if post else "",
+                    "period": r["period_exact"], "latency": r["latency_max_exact"],
+                    "cards": r["cards"], "cost": r["cost_total"],
+                    "latency_per_unit": " ".join(f"{u}:{v}" for u, v in lat.items())})
+    p.macro("LibDesigns", len(out))
+    if out:
+        p.data("c1a_library.csv", out, list(out[0]))
+        lines = [r"\begin{tabular}{llrrrrrrr}", r"\toprule",
+                 r"Pattern & Variant & Nominal & Takeover & Post & Period & Latency & Cards & Cost \\",
+                 r"\midrule"]
+        for o in out:
+            cells = [o["pattern"].replace("_", r"\_"), o["variant"]] + \
+                [frac(o[k]) if o[k] != "" else "--" for k in ("nominal", "takeover", "post",
+                                                              "period", "latency")] + \
+                [o["cards"], o["cost"]]
+            lines.append(" & ".join(str(c) for c in cells) + r" \\")
+        lines += [r"\bottomrule", r"\end{tabular}"]
+        p.table("c1a_library.tex", lines)
+
+
+def conf_c1b(p: Paper) -> None:
+    rows = read(paths.CONF_RESULTS / "c1b_pairs.csv")
+    designs = []
+    for r in rows:
+        where = f"c1b_pairs.csv {r['pattern']} {r['variant_p1']}/{r['variant_p2']} {r['binding']}"
+        if r["status"] == NO_DESIGN:
+            continue
+        if r["status"] != "design":
+            warn(f"{where}: status {r['status']!r}; left out")
+            continue
+        if validated(r, where):
+            designs.append(r)
+    nod = [r for r in rows if r["status"] == NO_DESIGN]
+    p.macro("PairDesigns", len(designs))
+    p.macro("PairNoDesigns", len(nod))
+    p.macro("PairRows", len(rows))
+    for pattern in sorted({r["pattern"] for r in rows}):
+        name = "Pair" + camel(pattern)
+        b = {r["binding"] for r in rows if r["pattern"] == pattern}
+        p.macro(f"{name}Bindings", len(b))
+        p.macro(f"{name}Designs", sum(r["pattern"] == pattern for r in designs))
+        p.macro(f"{name}NoDesigns", sum(r["pattern"] == pattern for r in nod))
+        # the same variant on both actors, cold against hot on one binding
+        by = {(r["variant_p1"], r["variant_p2"], r["binding"]): r for r in designs
+              if r["pattern"] == pattern}
+        pairs = [(by[("hot", "hot", bd)], by[("cold", "cold", bd)]) for (v1, v2, bd) in by
+                 if v1 == v2 == "hot" and ("cold", "cold", bd) in by]
+        faster = [(h, c) for h, c in pairs
+                  if Fraction(c["nominal_period_exact"]) < Fraction(h["nominal_period_exact"])]
+        p.macro(f"{name}ColdHotBindings", len(pairs))
+        p.macro(f"{name}ColdFaster", len(faster))
+        p.macro(f"{name}ColdFasterSharing",
+                sum(c["spare_shares_other"] == "True" for _, c in faster))
+        p.macro(f"{name}ColdFasterNotSharing",
+                sum(c["spare_shares_other"] != "True" for _, c in faster))
+        if faster:
+            red = [1 - Fraction(c["nominal_period_exact"]) / Fraction(h["nominal_period_exact"])
+                   for h, c in faster]
+            dl = [Fraction(c["latency_max_exact"] or 0) - Fraction(h["latency_max_exact"] or 0)
+                  for h, c in faster]
+            p.macro(f"{name}ColdFasterMaxPct", pct(max(red)))
+            p.macro(f"{name}ColdFasterMedianPct", pct(sorted(red)[len(red) // 2]))
+            p.macro(f"{name}ColdFasterLatencyMin", frac(min(dl)))
+            p.macro(f"{name}ColdFasterLatencyMax", frac(max(dl)))
+        slower = sum(Fraction(c["nominal_period_exact"]) > Fraction(h["nominal_period_exact"])
+                     for h, c in pairs)
+        p.macro(f"{name}ColdSlower", slower)
+        # a spare on the card of the other actor's owner (hot designs): the
+        # same bindings with cold spares on both actors
+        cross = [bd for (v1, v2, bd), r in by.items()
+                 if v1 == v2 == "hot" and r["spare_shares_owner"] == "True"]
+        p.macro(f"{name}CrossBindings", len(cross))
+        p.macro(f"{name}CrossColdDesigns", sum(("cold", "cold", bd) in by for bd in cross))
+    # the least nominal period per pair of variants and number of cards
+    best: dict[tuple, dict] = {}
+    for r in designs:
+        k = (r["pattern"], r["variant_p1"], r["variant_p2"], int(r["cards"]))
+        key = (Fraction(r["nominal_period_exact"]),
+               Fraction(r["latency_max_exact"]) if r["latency_max_exact"] else Fraction(10 ** 9))
+        if k not in best or key < best[k]["_key"]:
+            best[k] = {**r, "_key": key}
+    out = [{"pattern": k[0], "variant_p1": k[1], "variant_p2": k[2], "cards": k[3],
+            "nominal": float(Fraction(r["nominal_period_exact"])),
+            "latency": float(Fraction(r["latency_max_exact"])) if r["latency_max_exact"] else "",
+            "binding": r["binding"]} for k, r in sorted(best.items())]
+    if out:
+        p.data("c1b_best.csv", out, list(out[0]))
+
+
+def _c2_lookup(rows: list[dict]) -> dict:
+    """(item, grid) -> {"none": pfh, "low": pfh, L: pfh for each own exact
+    latency L}. A design's level L was computed at PST = L + 1, or at L when
+    its next latency is L + 1 (`conf_library._pst_value`); `low` lies below
+    every latency of the design set."""
+    table: dict = {}
+    for r in rows:
+        item = (r["design_id"], r["spare_mode"])
+        grid = (r["coverage"], r["beta"], r["lambda_d"])
+        d = table.setdefault((item, grid), {})
+        if r["pst"] == "none":
+            d["none"] = float(r["pfh"])
+            continue
+        pst = Fraction(r["pst"])
+        lats = sorted({Fraction(x) for x in json.loads(r["latency_exact"]).values()})
+        if pst in lats and pst + 1 in lats:
+            d[pst] = float(r["pfh"])
+        elif pst - 1 in lats:
+            d[pst - 1] = float(r["pfh"])
+        elif not lats or pst < lats[0]:
+            d["low"] = float(r["pfh"])
+            d["_low"] = pst
+        else:
+            warn(f"c2_risk.csv {r['design_id']} pst={r['pst']}: no latency level of the design")
+    return table
+
+
+def _coupled(d: dict, pst: Fraction) -> float:
+    own = sorted(k for k in d if isinstance(k, Fraction))
+    met = [x for x in own if x <= pst]
+    if not met:
+        return d["low"] if own else d["none"]
+    return d[met[-1]]
+
+
+def conf_c2(p: Paper) -> None:
+    from scipy.stats import kendalltau
+    anchors = read(paths.CONF_RESULTS / "c2_anchor.csv")
+    for r in anchors:
+        where = f"c2_anchor.csv {r['spare_mode']}"
+        if not latency_gate(r, where):
+            continue
+        if r["matches_expected"] != "True":
+            warn(f"{where}: PFH {r['pfh']} differs from SafeSADF's documented {r['expected_pfh']}")
+        p.macro(f"RiskAnchor{camel(r['spare_mode'])}", sci(float(r["pfh"])))
+    drows = read(paths.CONF_RESULTS / "c2_designs.csv")
+    for r in drows:
+        validated(r, f"c2_designs.csv {r['design_id']} {r['spare_mode']}")
+    rows = read(paths.CONF_RESULTS / "c2_risk.csv")
+    good = [r for r in rows if latency_gate(r, f"c2_risk.csv {r['design_id']} {r['spare_mode']} "
+                                               f"c={r['coverage']} b={r['beta']} "
+                                               f"l={r['lambda_d']} pst={r['pst']}")]
+    for r in good:
+        if r["pfh_checker"] and abs(float(r["pfh"]) - float(r["pfh_checker"])) > \
+                1e-9 * float(r["pfh"]) + 1e-20:
+            warn(f"c2_risk.csv {r['design_id']}: evaluator and checker disagree")
+    p.macro("RiskDesigns", len(drows))
+    p.macro("RiskRows", len(rows))
+    p.macro("RiskRowsLate", sum(r["check_ok"] != "True" for r in good))
+    if len(good) != len(rows):
+        return
+    p.macro("RiskGridPoints", len({(r["coverage"], r["beta"], r["lambda_d"]) for r in rows}))
+    t = _c2_lookup(rows)
+    items = sorted({k[0] for k in t})
+    grids = sorted({k[1] for k in t})
+    lib = [i for i in items if i[0].startswith("lib:")]
+    ref = ("0.9", "0.02", "5e-06")
+    # the uncoupled figure at the reference point, per record, variant,
+    # layout and spare mode
+    out = []
+    for item in lib:
+        _, pattern, var, layout = item[0].split(":")
+        v = var.split("=")[1]
+        pfh = t[(item, ref)]["none"]
+        p.macro("Risk" + camel(pattern) + camel(v) + camel(layout) + camel(item[1]), sci(pfh))
+        out.append({"pattern": pattern, "variant": v, "layout": layout, "spare_mode": item[1],
+                    **{f"c{c}_b{b}_l{lam}": t[(item, (c, b, lam))]["none"]
+                       for c, b, lam in grids}})
+    if out:
+        p.data("c2_uncoupled.csv", out, list(out[0]))
+    # mapping: the largest ratio of PFH between two layouts of one record and
+    # variant, and between two bindings of one pair of variants (uncoupled,
+    # reference point)
+    ratio_lib, ratio_pair = [], []
+    groups: dict = {}
+    for item in items:
+        kind, pattern, var, _ = item[0].split(":", 3)
+        groups.setdefault((kind, pattern, var, item[1]), []).append(t[(item, ref)]["none"])
+    for (kind, *_), v in groups.items():
+        (ratio_lib if kind == "lib" else ratio_pair).append(max(v) / min(v))
+    p.macro("RiskLayoutRatioMax", num(max(ratio_lib), 2))
+    p.macro("RiskBindingRatioMax", num(max(ratio_pair), 2))
+    # coupling: rank of the library's designs by PFH with and without a PST
+    levels = sorted({k for d in t.values() for k in d if isinstance(k, Fraction)})
+    low = min(d["_low"] for d in t.values() if "_low" in d)
+    psts = [Fraction(low)] + levels
+    taus = []
+    for g in grids:
+        unc = [t[(i, g)]["none"] for i in lib]
+        for pst in psts:
+            cou = [_coupled(t[(i, g)], pst) for i in lib]
+            tau = kendalltau(unc, cou).statistic
+            taus.append({"coverage": g[0], "beta": g[1], "lambda_d": g[2],
+                         "pst": float(pst), "tau": tau,
+                         "top_uncoupled": lib[unc.index(min(unc))][0],
+                         "top_coupled": lib[cou.index(min(cou))][0]})
+    p.data("c2_tau.csv", taus, list(taus[0]))
+    finite = [x for x in taus if x["tau"] == x["tau"]]
+    p.macro("RiskPstLevels", len(psts))
+    p.macro("RiskTauMin", num(min(x["tau"] for x in finite), 2))
+    p.macro("RiskTauBelowOne", sum(x["tau"] < 1 - 1e-12 for x in finite))
+    p.macro("RiskTauCases", len(finite))
+    p.macro("RiskTopChanges", sum(x["top_uncoupled"] != x["top_coupled"] for x in taus))
+    # PFH against the PST at the reference point, per design of the library
+    pst_rows = [{"design": i[0], "spare_mode": i[1], "pst": float(pst),
+                 "pfh": _coupled(t[(i, ref)], pst)} for i in lib for pst in psts]
+    p.data("c2_pst.csv", pst_rows, ["design", "spare_mode", "pst", "pfh"])
+
+
+C3_TOOL = {"1oo2": (0.0038, 0.178), "2oo3": (0.0096, 0.290)}   # SafeSADF/docs/design.md
+
+
+def conf_c3(p: Paper) -> None:
+    rows = read(paths.CONF_RESULTS / "c3_iec.csv")
+    good = []
+    for r in rows:
+        where = f"c3_iec.csv {r['arch']} l={r['lambda_d']} dc={r['dc']} b={r['beta']} " \
+                f"t1={r['t1']} n={r['intervals']}"
+        if validated(r, where):
+            if r["validated_by"] != "closed_form":
+                warn(f"{where}: validated_by {r['validated_by']!r}")
+            good.append(r)
+    p.macro("IecPoints", len({(r["lambda_d"], r["dc"], r["beta"], r["t1"]) for r in good}))
+    p.macro("IecRows", len(good))
+    out = []
+    for arch in ("1oo2", "2oo3"):
+        name = "Iec" + {"1oo2": "OneOoTwo", "2oo3": "TwoOoThree"}[arch]
+        one = [r for r in good if r["arch"] == arch and r["intervals"] == "1"]
+        ten = [r for r in good if r["arch"] == arch and r["intervals"] == "10"]
+        if not one or not ten:
+            warn(f"c3_iec.csv: rows of {arch} missing")
+            continue
+        rare = max(abs(float(r["rel_dev"])) for r in one if float(r["lambda_t1"]) <= 0.01)
+        excess = max(float(r["rel_dev"]) for r in one)
+        corner = [float(r["rel_dev"]) for r in one
+                  if float(r["lambda_d"]) == 2.5e-5 and float(r["t1"]) == 8760.0]
+        below = -min(corner)
+        rare10 = max(abs(float(r["rel_dev"])) for r in ten if float(r["lambda_t1"]) <= 0.01)
+        excess10 = max(float(r["rel_dev"]) for r in ten)
+        tr, tb = C3_TOOL[arch]
+        if abs(rare - tr) > 5e-4 or abs(below - tb) > 5e-3 or excess > 1e-6:
+            warn(f"c3_iec.csv {arch}: deviations {rare:.4f}, {below:.3f}, excess {excess:.2e} "
+                 f"differ from SafeSADF's documented {tr}, {tb}, at most 1e-6")
+        p.macro(f"{name}RarePct", pct(rare, 2))
+        p.macro(f"{name}RareCount", sum(float(r["lambda_t1"]) <= 0.01 for r in one))
+        p.macro(f"{name}MaxExcess", sci(max(excess, 0.0)) if excess > 0 else "0")
+        p.macro(f"{name}MaxRelBelowZero", sci(-excess))
+        p.macro(f"{name}CornerBelowPct", pct(below))
+        p.macro(f"{name}TenRarePct", pct(rare10, 2))
+        p.macro(f"{name}TenMaxRelBelowZero", sci(-excess10))
+        for r in one + ten:
+            out.append({k: r[k] for k in ("arch", "lambda_d", "dc", "beta", "t1", "intervals",
+                                          "lambda_t1", "pfh", "pfh_closed", "rel_dev")})
+    if out:
+        p.data("c3_iec.csv", out, list(out[0]))
+
+
+def conf_c6(p: Paper) -> None:
+    rows = read(paths.CONF_RESULTS / "c6_scaling.csv")
+    out = []
+    worst_p, worst_l = 0.0, 0.0
+    for r in rows:
+        where = f"c6_scaling.csv {r['model']} {r['pattern']} {r['layout']} k={r['k']}"
+        if not validated(r, where):
+            continue
+        rp = max(float(r[c] or 0) for c in ("max_rel_period", "max_rel_mode_period"))
+        rl = float(r["max_rel_latency"] or 0)
+        if rp > 1e-5 or rl > 2e-5:
+            warn(f"{where}: SDF3 lies {rp:.2e} (periods) and {rl:.2e} (latencies) from the "
+                 f"exact figures")
+        worst_p, worst_l = max(worst_p, rp), max(worst_l, rl)
+        if r["model"] == "chain":
+            name = "Scale" + camel(r["pattern"]) + camel(r["layout"]) + "K" + WORDS[int(r["k"])]
+        else:
+            name = "Scale" + camel(r["model"])
+        for col, m in (("scenarios", "Scenarios"), ("units", "Units"), ("nodes", "Nodes"),
+                       ("sdf3_calls", "SdfCalls")):
+            p.macro(name + m, r[col])
+        p.macro(name + "AnalysisS", num(float(r["analysis_s"]), 1 if float(r["analysis_s"]) >= 1
+                                        else 2))
+        p.macro(name + "CheckS", num(float(r["check_s"]), 1 if float(r["check_s"]) >= 1 else 2))
+        p.macro(name + "RiskMs", num(1000 * float(r["risk_s"]), 1))
+        out.append({k: r[k] for k in ("model", "pattern", "layout", "k", "nodes", "units",
+                                      "scenarios", "sdf3_calls", "analysis_s", "risk_s",
+                                      "check_s", "max_rel_period", "max_rel_mode_period",
+                                      "max_rel_latency")})
+    p.macro("ScaleMaxRelPeriod", sci(worst_p, 1))
+    p.macro("ScaleMaxRelLatency", sci(worst_l, 1))
+    if out:
+        p.data("c6_scaling.csv", out, list(out[0]))
+
+
 def setup(p: Paper) -> None:
     """The machine and the versions, from results/env.txt."""
     env_path = paths.RESULTS / "env.txt"
@@ -174,6 +552,11 @@ def main() -> int:
     for paper in (conf, journal):
         setup(paper)
     conf_s0(conf)
+    conf_c1a(conf)
+    conf_c1b(conf)
+    conf_c2(conf)
+    conf_c3(conf)
+    conf_c6(conf)
     for paper in (conf, journal):
         paper.write()
     if warnings:

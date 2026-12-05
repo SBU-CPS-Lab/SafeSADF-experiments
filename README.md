@@ -24,7 +24,14 @@ seconds, or run any experiment again.
 | `SafeDSE/` | [SafeDSE](https://github.com/SBU-CPS-Lab/SafeDSE) v1.0.0 (submodule): its proven optima are the reference for the static special case |
 | `paths.py` | locations shared by the scripts; `SAFESADF` and `SAFEDSE` point at other checkouts |
 | `harness.py` | the CSV convention, provenance of every row, the call of the independent checker, the command line |
-| `exp_conf.py` | the experiments of the conference paper |
+| `exp_conf.py` | the experiments of the conference paper (registry; S0) |
+| `conf_library.py` | C1 (pattern library on small graphs) and C2 (risk figure) |
+| `conf_iec.py`, `iec61508.py` | C3 and the closed forms of IEC 61508-6 it is compared with |
+| `conf_scaling.py` | C6 (cost of the analysis) |
+| `designs.py` | designs built with SafeSADF's composition: layouts, bindings, static orders |
+| `problems.py` | the problem files of the experiments, written at run time to `results/tmp/` |
+| `checkworker.py` | the independent checker in a process of its own, fed one design per line |
+| `derive_sdf3.py` | inputs derived from SDF3's testbench at run time, into `build/` |
 | `make_macros.py` | `results/` to `generated/conf/` and `generated/journal/` |
 | `record_env.py` | `results/env.txt`: machine, versions, commits |
 | `inputs/` | inputs made for the experiments, each file with its source |
@@ -79,6 +86,16 @@ started detached, for example
 | Experiment | Command | Output | Paper | Time |
 |---|---|---|---|---|
 | S0: duplex standby model under three fault hypotheses | `harness.py s0` | `results/conf/s0_duplex.csv` | conference | seconds |
+| C1a: every record and variant of the pattern library on the reference chain | `harness.py c1a` | `results/conf/c1a_library.csv` | conference | seconds |
+| C1b: two protected actors, every binding onto 2 to 4 cards | `harness.py c1b` | `results/conf/c1b_pairs.csv` | conference | about 4 min (7 processes) |
+| C2: risk figure over coverage, common cause, failure rate and process safety time | `harness.py c2` | `results/conf/c2_anchor.csv`, `c2_designs.csv`, `c2_risk.csv` | conference | about 25 min (7 processes) |
+| C3: risk figure against IEC 61508-6's closed forms | `harness.py c3` | `results/conf/c3_iec.csv` | conference | about 1 min (7 processes) |
+| C6: cost of the analysis against protected actors and fault units | `harness.py c6` | `results/conf/c6_scaling.csv` | conference | about 15 min (one process: it measures time) |
+
+C1b reads nothing of C1a; C2 reads C1b's rows (its design set), so it runs
+after C1b. C6 measures wall-clock times: run it alone on the machine. C6
+needs SDF3's source checkout (`SafeSADF/third_party/sdf3/src`), from which
+`derive_sdf3.py` derives the `mp3decoder` inputs into `build/`.
 
 ## Validation of the results
 
@@ -88,17 +105,40 @@ started detached, for example
   design file, and compares it with the figures the tool reported. The
   verdict is the row's `check_ok`; a design without a pass never becomes a
   number.
+  The checker runs in a process of its own (`checkworker.py`), which loads
+  nothing of the tool but `safesadf.check`, reads each problem once and
+  writes the check log of every design (`runs/`, not tracked).
+- **Risk figures** (C2, C3, C6) are recomputed by the checker by its own
+  method (uniformisation in decimal arithmetic) and compared with the
+  evaluator's. A C2 row whose process safety time lies below a takeover
+  latency of its design misses that PST on purpose: the checker then fails
+  the `latency` record of exactly the units that the evaluator reports as
+  late, and the row counts only if that is all it fails (its `risk` record
+  passed).
+- **Bindings that are not designs** (C1b, `status=no_design:spare_never_fires`):
+  a cold spare that fires in no health scenario, because the loss it would
+  take over from also stops the application. A design file cannot bind such
+  a node; these bindings are counted, not analysed.
 - **Models that are not designs** (a model built by hand, a grid of closed
   forms) say in `validated_by` what they were checked against: `exact`
   means that SDF3's figures lie within its tolerance of SafeSADF's exact
   max-plus analysis in rational arithmetic, computed on the model written
-  independently in this repository.
+  independently in this repository; `closed_form` (C3) that the figure is
+  compared with IEC 61508-6's closed form, and C3's rows pass the checker
+  as well.
 
 ## Results
 
 | File | Content |
 |---|---|
 | `results/conf/s0_duplex.csv` | S0: per model the throughput and the period of every scenario, from SDF3 and exact |
+| `results/conf/c1a_library.csv` | C1a: per record and variant the period of every health mode (SDF3 and exact), the guaranteed period, the takeover latency per fault unit, cards, costs, the check verdict and the times |
+| `results/conf/c1b_pairs.csv` | C1b: per pair of variants and binding (with its static orders, `\|` between cards) the same columns, whether a spare shares a card with the other actor or with other work, or `no_design` |
+| `results/conf/c2_anchor.csv` | C2: SafeSADF's own risk example and its documented PFH |
+| `results/conf/c2_designs.csv` | C2: the design set with its exact latencies, checked without rates |
+| `results/conf/c2_risk.csv` | C2: per design, spare mode, coverage, beta, failure rate and process safety time the PFH, F_unsafe(T), F_safe(T), the late units, the checker's PFH and verdict |
+| `results/conf/c3_iec.csv` | C3: per architecture and grid point the chain's PFH, the closed form, the relative deviation, the checker's PFH and verdict |
+| `results/conf/c6_scaling.csv` | C6: per model, pattern, layout and k the nodes, fault units, scenarios, SDF3 calls, analysis, risk and check times, and SDF3's largest relative distance from the exact figures |
 | `results/env.txt` | machine, Python and packages, SafeSADF, SafeDSE and SDF3 commits, MiniZinc and its solvers |
 
 Every CSV ends with the provenance columns `tool_commit`, `tool_dirty`,

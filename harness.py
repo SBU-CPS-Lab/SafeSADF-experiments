@@ -99,25 +99,60 @@ def _cell(v: object) -> str:
     return str(v)
 
 
+def _timed(run: Callable[[Mapping[str, object]], Mapping[str, object]],
+           task: Mapping[str, object]) -> tuple[dict, float]:
+    t0 = time.perf_counter()
+    measured = dict(run(task))
+    return measured, round(time.perf_counter() - t0, 3)
+
+
 def run_all(table: Table, tasks: Iterable[Mapping[str, object]],
-            run: Callable[[Mapping[str, object]], Mapping[str, object]]) -> int:
+            run: Callable[[Mapping[str, object]], Mapping[str, object]],
+            workers: int = 1, quiet: bool = False) -> int:
     """Run every task whose key is not yet in `table` and append its row.
     A task is a mapping holding at least the key columns; `run` returns the
-    measured columns. Returns the number of rows written."""
+    measured columns. With `workers` > 1 the tasks run in that many
+    processes (`run` must be a module-level function) and this process
+    appends their rows as they finish. Returns the number of rows written."""
     done = table.done()
-    written = 0
+    todo = []
     for task in tasks:
         k = table.key_of(task)
-        if k in done:
-            continue
-        t0 = time.perf_counter()
-        measured = run(task)
-        row = {**{c: task[c] for c in table.key}, **measured,
-               **provenance(), "seconds": round(time.perf_counter() - t0, 3)}
+        if k not in done:
+            done.add(k)
+            todo.append(task)
+    written = 0
+
+    def finish(task: Mapping[str, object], measured: dict, seconds: float) -> None:
+        nonlocal written
+        row = {**{c: task[c] for c in table.key}, **measured, **provenance(),
+               "seconds": seconds}
         table.append(row)
-        done.add(k)
         written += 1
-        print(f"{table.path.name}: {dict(zip(table.key, k))} done", flush=True)
+        if not quiet or written % 500 == 0 or written == len(todo):
+            print(f"{table.path.name}: {written}/{len(todo)} "
+                  f"{dict(zip(table.key, table.key_of(task)))} done", flush=True)
+
+    if workers <= 1 or len(todo) <= 1:
+        for task in todo:
+            finish(task, *_timed(run, task))
+        return written
+    from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        pending = {}
+        it = iter(todo)
+        for task in it:                                   # keep the queue short
+            pending[pool.submit(_timed, run, task)] = task
+            if len(pending) >= 4 * workers:
+                break
+        while pending:
+            ready, _ = wait(pending, return_when=FIRST_COMPLETED)
+            for f in ready:
+                task = pending.pop(f)
+                finish(task, *f.result())
+                nxt = next(it, None)
+                if nxt is not None:
+                    pending[pool.submit(_timed, run, nxt)] = nxt
     return written
 
 
@@ -178,6 +213,53 @@ def check_design(problem: Path, design: Path, evaluation: Path | None, report: P
         return json.loads(report.read_text())
     return {"ok": False, "failed": -1, "figures": {}, "checks": [],
             "error": (proc.stderr or proc.stdout).strip()[-2000:]}
+
+
+class CheckClient:
+    """The checker in a process of its own (`checkworker.py`), which imports
+    nothing of the tool but `safesadf.check` and checks one design per
+    request, keeping the problems it has read. One client per process of
+    an experiment; `check` returns the verdict and writes the check log."""
+
+    def __init__(self) -> None:
+        self.proc: subprocess.Popen | None = None
+
+    def _start(self) -> subprocess.Popen:
+        env = {**os.environ, "PYTHONPATH": str(paths.SAFESADF / "src")}
+        return subprocess.Popen([sys.executable, str(paths.ROOT / "checkworker.py")],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                                env=env, cwd=paths.ROOT)
+
+    def check(self, problem: Path, design: Path, evaluation: Path | None,
+              report: Path) -> dict:
+        if self.proc is None or self.proc.poll() is not None:
+            self.proc = self._start()
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.unlink(missing_ok=True)
+        req = {"problem": str(problem), "design": str(design), "report": str(report),
+               "evaluation": None if evaluation is None else str(evaluation)}
+        assert self.proc.stdin is not None and self.proc.stdout is not None
+        self.proc.stdin.write(json.dumps(req) + "\n")
+        self.proc.stdin.flush()
+        line = self.proc.stdout.readline()
+        if not line:
+            self.proc = None
+            return {"ok": False, "failed": [], "error": "checker process ended"}
+        out = json.loads(line)
+        if "error" in out:
+            return {"ok": False, "failed": [], **out}
+        return out
+
+
+_CLIENT: CheckClient | None = None
+
+
+def checker() -> CheckClient:
+    """The checker client of this process."""
+    global _CLIENT
+    if _CLIENT is None:
+        _CLIENT = CheckClient()
+    return _CLIENT
 
 
 # ---------------------------------------------------------------------------
