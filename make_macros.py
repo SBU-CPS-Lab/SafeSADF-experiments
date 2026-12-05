@@ -33,6 +33,7 @@ from __future__ import annotations
 import csv
 import json
 import re
+from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
 
@@ -510,6 +511,305 @@ def conf_c6(p: Paper) -> None:
         p.data("c6_scaling.csv", out, list(out[0]))
 
 
+C4_PERIOD = Fraction(50)       # Medina et al., Sec. IV.A (SafeSADF/data/case_study/desConst.xml)
+C4_LEVELS = ("100", "75", "50")
+C4_KEY = ("pattern_avoid", "variant_avoid", "pattern_stab", "variant_stab", "binding")
+C4_PROTECTION = {"tmr": "TMR", "dual_hot": "dual hot", "dual_cold": "dual cold"}
+
+
+def _c4_protection(pattern: str, variant: str) -> str:
+    return "tmr" if pattern.startswith("tmr") else f"dual_{variant}"
+
+
+def _c4_feasible(modes: dict) -> bool:
+    """Every mode of both applications within Medina's 50 ms; takeover
+    iterations are bounded by the process safety time, not by the period
+    (SafeSADF/docs/design.md, Bounds per mode)."""
+    return all(Fraction(v) <= C4_PERIOD for app in modes.values() for m, v in app.items()
+               if not m.startswith("takeover"))
+
+
+def _c4_pfh_levels(r: dict, risk: dict) -> dict[str, float] | None:
+    """The PFH of a design without a PST and at every PST level: a level
+    whose late units equal those of the next larger level (or none) has its
+    figure; every other level needs its risk row."""
+    key = tuple(r[k] for k in C4_KEY)
+    out = {"none": float(r["pfh"])}
+    prev, prev_late = "none", []
+    lat = {u: Fraction(x) for u, x in json.loads(r["latency_exact"]).get("uav", {}).items()}
+    for level in C4_LEVELS:
+        x = risk.get(key + (level,))
+        late = sorted(u for u, v in lat.items() if v > int(level))
+        if late == prev_late:
+            if x is not None:
+                warn(f"c4_risk.csv {key} pst_level={level}: a row where the late units do not "
+                     f"change")
+            out[level] = out[prev]
+        elif x is None:
+            warn(f"c4_risk.csv {key} pst_level={level}: row missing (late {late})")
+            return None
+        elif sorted(json.loads(x["late"])) != late:
+            warn(f"c4_risk.csv {key} pst_level={level}: late units {x['late']} differ from "
+                 f"the exact latencies' {late}")
+            return None
+        else:
+            out[level] = float(x["pfh"])
+        prev, prev_late = level, late
+    return out
+
+
+def conf_c4(p: Paper) -> None:
+    anchors = {r["problem"]: r for r in read(paths.CONF_RESULTS / "c4_anchor.csv")}
+    for name, r in anchors.items():
+        where = f"c4_anchor.csv {name}"
+        if validated(r, where) and r["matches_expected"] != "True":
+            warn(f"{where}: the reference design differs from SafeSADF's documented figures")
+    if "tool" in anchors:
+        r = anchors["tool"]
+        lat = json.loads(r["latency_exact"])["uav"]
+        p.macro("CaseRefScenarios", r["scenarios"])
+        p.macro("CaseRefPeriod", frac(json.loads(r["period_exact"])["uav"]))
+        for u, v in lat.items():
+            p.macro(f"CaseRefLatencyF{WORDS[int(u[1:])]}", frac(v))
+        p.macro("CaseRefCost", r["cost_total"])
+        p.macro("CaseRefPfh", sci(float(r["pfh"])))
+    rows = read(paths.CONF_RESULTS / "c4_designs.csv")
+    if not rows:
+        return
+    designs = [r for r in rows if r["status"] == "design"]
+    good = [r for r in designs if validated(r, "c4_designs.csv " + " ".join(
+        r[k] for k in C4_KEY))]
+    if len(good) != len(designs):
+        return
+    rel = max(float(r["scenario_rel_max"]) for r in good)
+    if rel > 1e-5:
+        warn(f"c4_designs.csv: SDF3's scenario periods lie up to {rel:.2e} from the exact ones")
+    risk = {}
+    for x in read(paths.CONF_RESULTS / "c4_risk.csv"):
+        where = "c4_risk.csv " + " ".join(x[k] for k in C4_KEY) + f" pst={x['pst']}"
+        if not latency_gate(x, where):
+            return
+        if x["pfh_checker"] and abs(float(x["pfh"]) - float(x["pfh_checker"])) > \
+                1e-9 * float(x["pfh"]) + 1e-20:
+            warn(f"{where}: evaluator and checker disagree on the PFH")
+        risk[tuple(x[k] for k in C4_KEY) + (x["pst_level"],)] = x
+    p.macro("CaseDesigns", len(good))
+    p.macro("CaseNoDesign", len(rows) - len(designs))
+    p.macro("CaseRiskRows", len(risk))
+    p.macro("CaseScenarioRelMax", sci(rel, 1))
+    out = []
+    for r in good:
+        levels = _c4_pfh_levels(r, risk)
+        if levels is None:
+            return
+        modes = json.loads(r["mode_periods_exact"])
+        lat = json.loads(r["latency_exact"]).get("uav", {})
+        out.append({
+            "avoid": _c4_protection(r["pattern_avoid"], r["variant_avoid"]),
+            "stab": _c4_protection(r["pattern_stab"], r["variant_stab"]),
+            "binding": r["binding"], "channel_cards": r["channel_cards"],
+            "shared_cards": r["shared_cards"], "log_shar": r["log_shar"], "video": r["video"],
+            "nominal": max(Fraction(a["nominal"]) for a in modes.values()),
+            "worst_mode": max(Fraction(v) for a in modes.values() for m, v in a.items()
+                              if not m.startswith("takeover")),
+            "latency_max": max(Fraction(v) for v in lat.values()),
+            "feasible": _c4_feasible(modes), "cost": int(r["cost_total"]),
+            **{f"pfh_{k}": v for k, v in levels.items()}})
+    feas = [o for o in out if o["feasible"]]
+    p.macro("CaseFeasible", len(feas))
+    p.macro("CaseFeasiblePct", pct(len(feas) / len(out)))
+    # per pair of protections: designs, feasible, cheapest and safest feasible
+    lines = [r"\begin{tabular}{llrrrrrrr}", r"\toprule",
+             r"Avoid & Stab & Designs & Feasible & Cost & PFH & PFH$_{100}$ & PFH$_{75}$ & "
+             r"PFH$_{50}$ \\", r"\midrule"]
+    for a in C4_PROTECTION:
+        for b in C4_PROTECTION:
+            mine = [o for o in out if o["avoid"] == a and o["stab"] == b]
+            ok = [o for o in mine if o["feasible"]]
+            name = "Case" + camel(a) + camel(b)
+            p.macro(name + "Designs", len(mine))
+            p.macro(name + "Feasible", len(ok))
+            cells = [C4_PROTECTION[a], C4_PROTECTION[b], len(mine), len(ok)]
+            if ok:
+                p.macro(name + "MinCost", min(o["cost"] for o in ok))
+                cells.append(min(o["cost"] for o in ok))
+                for lv in ("none",) + C4_LEVELS:
+                    best = min(o[f"pfh_{lv}"] for o in ok)
+                    p.macro(name + "MinPfh" + ("" if lv == "none" else WORDS_LEVEL[lv]), sci(best))
+                    cells.append(rf"\num{{{sci(best)}}}")
+            else:
+                cells += ["--"] * 5
+            lines.append(" & ".join(str(c) for c in cells) + r" \\")
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    p.table("c4_case.tex", lines)
+    # the reference design among the alternatives (TMR for both, the
+    # case study's binding), the cheapest and the safest feasible design
+    ref_bind = anchors.get("c4", {}).get("binding_in_c4", "")
+    ref = [o for o in out if o["avoid"] == "tmr" and o["stab"] == "tmr" and o["binding"] == ref_bind]
+    if len(ref) != 1:
+        warn(f"c4: the reference binding {ref_bind!r} is not one design of the set")
+    else:
+        ref = ref[0]
+        p.macro("CaseRefInSetCost", ref["cost"])
+        p.macro("CaseRefInSetPfhFifty", sci(ref["pfh_50"]))
+        p.macro("CaseRefCheaper", sum(o["cost"] < ref["cost"] for o in feas))
+        p.macro("CaseRefSafer", sum(o["pfh_50"] < ref["pfh_50"] for o in feas))
+        p.macro("CaseRefDominated", sum(o["cost"] <= ref["cost"] and o["pfh_50"] <= ref["pfh_50"]
+                                        and (o["cost"], o["pfh_50"]) != (ref["cost"], ref["pfh_50"])
+                                        for o in feas))
+    cheap = min(feas, key=lambda o: (o["cost"], o["pfh_50"]))
+    safe = min(feas, key=lambda o: (o["pfh_50"], o["cost"]))
+    for tag, o in (("Cheapest", cheap), ("Safest", safe)):
+        p.macro(f"Case{tag}Cost", o["cost"])
+        p.macro(f"Case{tag}PfhFifty", sci(o["pfh_50"]))
+        p.macro(f"Case{tag}Avoid", C4_PROTECTION[o["avoid"]])
+        p.macro(f"Case{tag}Stab", C4_PROTECTION[o["stab"]])
+    front = sorted({(o["cost"], o["pfh_50"]) for o in feas})
+    pareto, best = [], float("inf")
+    for c, f in front:
+        if f < best:
+            pareto.append((c, f))
+            best = f
+    p.macro("CaseParetoPoints", len(pareto))
+    # cold against hot on the same binding: the PFH at PST 50 and at none
+    by = {(o["avoid"], o["stab"], o["binding"]): o for o in out}
+    pairs = [(o, by[(o["avoid"], "dual_hot", o["binding"])]) for o in out
+             if o["stab"] == "dual_cold" and (o["avoid"], "dual_hot", o["binding"]) in by]
+    pairs += [(o, by[("dual_hot", o["stab"], o["binding"])]) for o in out
+              if o["avoid"] == "dual_cold" and ("dual_hot", o["stab"], o["binding"]) in by]
+    if pairs:
+        rnone = [c["pfh_none"] / h["pfh_none"] for c, h in pairs]
+        r50 = [c["pfh_50"] / h["pfh_50"] for c, h in pairs]
+        # the cold variant misses PST 50 where the hot one on the same binding meets it
+        only = [(c, h) for c, h in pairs if c["pfh_50"] != c["pfh_none"]
+                and h["pfh_50"] == h["pfh_none"]]
+        p.macro("CaseColdHotPairs", len(pairs))
+        p.macro("CaseColdHotNoneMin", num(min(rnone), 2))
+        p.macro("CaseColdHotNoneMax", num(max(rnone), 2))
+        p.macro("CaseColdHotFiftyMin", num(min(r50), 2))
+        p.macro("CaseColdHotFiftyMax", num(max(r50), 2))
+        p.macro("CaseColdOnlyLateFifty", len(only))
+        if only:
+            ro = [c["pfh_50"] / h["pfh_50"] for c, h in only]
+            p.macro("CaseColdOnlyLateRatioMin", num(min(ro), 1))
+            p.macro("CaseColdOnlyLateRatioMax", num(max(ro), 1))
+    p.data("c4_designs.csv", [{**o, "nominal": float(o["nominal"]),
+                               "worst_mode": float(o["worst_mode"]),
+                               "latency_max": float(o["latency_max"])} for o in out],
+           list(out[0]))
+
+
+WORDS_LEVEL = {"100": "Hundred", "75": "SeventyFive", "50": "Fifty"}
+
+
+C5_ANCHOR = {("cold_default", "iec"): 5.37e-07, ("cold_slow", "iec"): 4.05e-06}  # C2's anchor
+C5_MODES = {"nominal": "nominal", "takeover": "takeover_f1", "post": "post_f1"}
+
+
+def c5_validated(row: dict, where: str) -> bool:
+    """A row of the single model counts when its two solution methods agree
+    (forward iteration where it ran) and PRISM agrees where it ran."""
+    if row.get("tool_dirty") == "True":
+        warn(f"{where}: produced from a SafeSADF checkout with local changes")
+    if row["forward_agrees"] == "False":
+        warn(f"{where}: repeated squaring and forward iteration disagree; left out")
+        return False
+    if row["validated_by"] == "prism":
+        if not row["prism_rel_diff"] or Decimal(row["prism_rel_diff"]) > Decimal("1e-6"):
+            warn(f"{where}: PRISM differs by {row['prism_rel_diff']}; left out")
+            return False
+        return True
+    if row["validated_by"] == "exact":
+        return True
+    warn(f"{where}: validated_by {row['validated_by']!r}; left out")
+    return False
+
+
+def conf_c5(p: Paper) -> None:
+    two = {}
+    for r in read(paths.CONF_RESULTS / "c5_two_layer.csv"):
+        where = f"c5_two_layer.csv {r['design']} {r['setting']}"
+        if not latency_gate(r, where):
+            return
+        if abs(float(r["pfh"]) - float(r["pfh_checker"])) > 1e-9 * float(r["pfh"]) + 1e-20:
+            warn(f"{where}: evaluator and checker disagree on the PFH")
+        exp = C5_ANCHOR.get((r["design"], r["setting"]))
+        if exp is not None and f"{float(r['pfh_checker']):.2e}" != f"{exp:.2e}":
+            warn(f"{where}: PFH {r['pfh_checker']} differs from C2's anchor {exp}")
+        two[(r["design"], r["setting"])] = r
+        p.macro("TwoLayer" + camel(r["design"]) + camel(r["setting"]) + "Pfh",
+                sci(float(r["pfh_checker"]), 4))
+    rows = read(paths.CONF_RESULTS / "c5_dtmc.csv")
+    if len(two) != 6:
+        warn(f"c5_two_layer.csv: {len(two)} of 6 rows")
+        return
+    if not rows:
+        return
+    out = []
+    for r in rows:
+        where = f"c5_dtmc.csv {r['design']} {r['setting']} {r['lambda_tau']}"
+        if not c5_validated(r, where):
+            return
+        t = two[(r["design"], r["setting"])]
+        # the hand model's scenarios against SafeSADF's exact figures
+        tool_modes = json.loads(t["mode_periods_exact"])
+        mine = {C5_MODES[k]: v for k, v in json.loads(r["periods_exact"]).items()}
+        if mine != tool_modes or json.loads(t["latency_exact"]) != {"f1": r["latency_tool_def"]}:
+            warn(f"{where}: the model's periods {mine} and latency {r['latency_tool_def']} differ "
+                 f"from SafeSADF's {tool_modes} and {t['latency_exact']}")
+            return
+        late_tool = bool(json.loads(t["late"]))
+        late_mine = bool(json.loads(r["late"]))
+        if late_tool != late_mine:
+            warn(f"{where}: the model's late takeovers {r['late']} differ from SafeSADF's "
+                 f"{t['late']}")
+        two_pfh = Decimal(t["pfh_checker"])
+        mine_pfh = Decimal(r["pfh"])
+        out.append({"design": r["design"], "setting": r["setting"],
+                    "lambda_tau": r["lambda_tau"], "lambda_tau_actual": r["lambda_tau_actual"],
+                    "tau_h": r["tau_h"], "steps": r["steps"], "states": r["states"],
+                    "pfh_dtmc": float(mine_pfh), "pfh_two_layer": float(two_pfh),
+                    "rel_diff": float((two_pfh - mine_pfh) / mine_pfh),
+                    "gap": max(Fraction(g) for g in sum(json.loads(r["gaps"]).values(), [])),
+                    "latency_tool": r["latency_tool_def"], "validated_by": r["validated_by"],
+                    "build_s": float(r["build_s"]), "solve_s": float(r["solve_s"])})
+    real = [o for o in out if o["lambda_tau"] == "realistic"]
+    for o in real:
+        name = "Dtmc" + camel(o["design"]) + camel(o["setting"])
+        p.macro(name + "Pfh", sci(o["pfh_dtmc"], 4))
+        p.macro(name + "RelDiff", sci(o["rel_diff"], 1))
+    p.macro("DtmcRows", len(out))
+    p.macro("DtmcRealisticRelDiffMax", sci(max(abs(o["rel_diff"]) for o in real), 1))
+    p.macro("DtmcRealisticSteps", sci(float(real[0]["steps"]), 2))
+    p.macro("DtmcRealisticLambdaTau", sci(float(real[0]["lambda_tau_actual"]), 1))
+    micro = [o for o in out if o["lambda_tau"] == "1e-6"]
+    p.macro("DtmcMicroRelDiffMax", sci(max(abs(o["rel_diff"]) for o in micro), 1))
+    coarse = [o for o in out if o["lambda_tau"] == "1e-2"]
+    p.macro("DtmcCoarseRelDiffMax", sci(max(abs(o["rel_diff"]) for o in coarse), 1))
+    # the checker's PFH is a double: closer than 1e-15 relative is equal
+    p.macro("DtmcTwoLayerAbove", sum(o["rel_diff"] > 1e-15 for o in out))
+    p.macro("DtmcTwoLayerBelow", sum(o["rel_diff"] < -1e-15 for o in out))
+    p.macro("DtmcTwoLayerEqual", sum(abs(o["rel_diff"]) <= 1e-15 for o in out))
+    p.macro("DtmcTwoLayerAboveRealistic", sum(o["rel_diff"] > 1e-15 for o in real))
+    p.macro("DtmcStatesMax", max(int(o["states"]) for o in out))
+    p.macro("DtmcBuildMaxS", num(max(o["build_s"] for o in out), 1))
+    p.macro("DtmcSolveMaxS", num(max(o["solve_s"] for o in out), 2))
+    p.macro("DtmcRealisticSolveMaxS", num(max(o["solve_s"] for o in real), 2))
+    for d in ("cold_default", "cold_slow", "hot_default"):
+        o = next(x for x in real if x["design"] == d)
+        p.macro("DtmcGap" + camel(d), frac(o["gap"]))
+        p.macro("DtmcToolLatency" + camel(d), frac(o["latency_tool"]))
+    prism = read(paths.CONF_RESULTS / "c5_prism.csv")
+    if any(x["agrees"] != "True" for x in prism):
+        warn("c5_prism.csv: PRISM disagrees with the exact solution")
+    if prism:
+        p.macro("DtmcPrismRows", len(prism))
+        p.macro("DtmcPrismRelMax", sci(max(float(x["rel_diff"]) for x in prism), 1))
+        p.macro("DtmcPrismStepsMax", sci(max(float(x["steps"]) for x in prism), 2))
+    p.macro("DtmcForwardRows", sum(r["forward_agrees"] == "True" for r in rows))
+    p.data("c5_dtmc.csv", [{**o, "gap": float(o["gap"])} for o in out], list(out[0]))
+
+
 def setup(p: Paper) -> None:
     """The machine and the versions, from results/env.txt."""
     env_path = paths.RESULTS / "env.txt"
@@ -556,6 +856,8 @@ def main() -> int:
     conf_c1b(conf)
     conf_c2(conf)
     conf_c3(conf)
+    conf_c4(conf)
+    conf_c5(conf)
     conf_c6(conf)
     for paper in (conf, journal):
         paper.write()

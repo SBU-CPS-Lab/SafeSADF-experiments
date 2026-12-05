@@ -43,17 +43,23 @@ def _num(x: float | int) -> str:
     return repr(float(x)) if isinstance(x, float) else str(x)
 
 
+MODES = {"default": '      <mode name="default" cycle="1" dynPower="10" area="1" monetary="5"/>\n',
+         "slow": '      <mode name="slow" cycle="2" dynPower="4" area="1" monetary="3"/>\n'}
+
+
 def platform_xml(io_cards: int, channel_cards: int, io_rate: float | None = None,
-                 channel_rate: float | None = None) -> str:
+                 channel_rate: float | None = None,
+                 modes: Sequence[str] = ("default", "slow")) -> str:
     """An io card template and a channel card template (see the module
-    docstring). Slots 0 .. io_cards-1 are io cards, the rest channel cards."""
+    docstring). Slots 0 .. io_cards-1 are io cards, the rest channel cards.
+    `modes` are the core modes offered (`default` only: as the case study's
+    platform, SafeSADF/data/case_study/platform.xml)."""
     def template(name: str, count: int, rate: float | None) -> str:
         r = "" if rate is None else f' failure_rate="{_num(rate)}"'
         return (f'  <fcr_template name="{name}" max_instances="{count}" monetary="10"{r}>\n'
                 '    <processor model="core" count="1" max_sil="4" mem="1000"\n'
                 '               partitionable="false" partition_cost="0">\n'
-                '      <mode name="default" cycle="1" dynPower="10" area="1" monetary="5"/>\n'
-                '      <mode name="slow" cycle="2" dynPower="4" area="1" monetary="3"/>\n'
+                + "".join(MODES[m] for m in modes) +
                 '    </processor>\n'
                 '  </fcr_template>\n')
     body = template("io", io_cards, io_rate) if io_cards else ""
@@ -99,6 +105,27 @@ def catalogue_with(records: Sequence[Path], name: str) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{name}.yaml"
     _write(path, yaml.safe_dump(spec, sort_keys=False))
+    return path
+
+
+def wcet_with(base: Path, extra: Path, name: str) -> Path:
+    """The WCET table `base` with the mappings of `extra` appended, written
+    to `results/tmp/problems/_wcets/<name>.xml`. A task type in both is an
+    error."""
+    import xml.etree.ElementTree as ET
+    tb, te = ET.parse(base).getroot(), ET.parse(extra).getroot()
+    have = {m.get("task_type") for m in tb.findall("mapping")}
+    both = sorted(have & {m.get("task_type") for m in te.findall("mapping")})
+    if both:
+        raise ValueError(f"{extra}: task types already in {base}: {both}")
+    for m in te.findall("mapping"):
+        tb.append(m)
+    out = PROBLEMS / "_wcets"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{name}.xml"
+    _write(path, '<?xml version="1.0" encoding="UTF-8"?>\n'
+           f"<!-- Written by problems.py: {base.name} with the mappings of {extra.name} "
+           "(PARAMETERS.md). -->\n" + ET.tostring(tb, encoding="unicode") + "\n")
     return path
 
 

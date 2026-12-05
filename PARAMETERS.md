@@ -32,7 +32,7 @@ Problems are written at run time by `problems.py` into `results/tmp/problems/`
 | Period bounds | 1000 for every mode (`period`, `degraded_period`, `fail_safe_period`) | **illustrative**, non-binding: the experiments measure periods and do not filter designs |
 | Provisioning | every core at the highest SIL its nodes require, not partitioned | `designs.py`; the rule of SafeSADF's decoder (`safesadf.decode.provision`) |
 | Cost model | profile `myklebust2015` of `SafeSADF/data/cost_model.xml` | Myklebust, Stalhane, Haugset, ISSC 2015 (via SafeSADF and SafeDSE) |
-| Tolerance of SDF3's figures | relative 1e-5 for periods, 2e-5 for latencies | `SafeSADF/docs/design.md` (Independent checker) |
+| Tolerance of SDF3's figures | relative 1e-5 for periods; for latencies relative 2e-5 plus twice the excess of the reference period (stated in the evaluation file) over the exact nominal period | `SafeSADF/docs/design.md` (Independent checker) |
 
 ## C1: pattern library on small graphs (conference)
 
@@ -68,6 +68,33 @@ Problems are written at run time by `problems.py` into `results/tmp/problems/`
 | Layout | source, sink and voter on the io card (rate 0: IEC's group holds only the channels), each channel on a card of its own at lambda_D; P at SIL 3 | as `SafeSADF/tests/test_risk.py` |
 | Mission time | T1 (one interval) and 10 T1 | the comparison of `SafeSADF/docs/design.md` (Risk figure) |
 | Expected deviations | rare events (lambda_D T1 <= 0.01) at most 0.38 % (1oo2) and 0.96 % (2oo3); never above the closed form; 17.8 % and 29.0 % below at lambda_D = 2.5E-05, T1 = 8760 h | `SafeSADF/docs/design.md` (Risk figure) |
+
+## C4: the UAV case study (conference)
+
+| Parameter | Value | Source |
+|---|---|---|
+| Applications | `uav` (scenarios `lo` and `hi`: Avoid, Nav, Stab, Log, Shar) and `video` | Medina, Borde and Pautet, SIES 2016 (graph, times, period of 50 ms); `SafeSADF/data/case_study` (`uav.fsmsadf.xml`, `video.sdf.xml`) |
+| Safety specification | SIL 3 for Avoid and Stab, loss reaction `drop` for Log and Shar, fault unit `fcr`; coverage 0.9, beta 0.02, beta_D 0.01, mission 87,600 h, T1 8,760 h, MTTR 8 h | `SafeSADF/data/case_study/safety.xml` (SILs and risk parameters **illustrative** there) |
+| Platform | an io card (5E-07 per hour) and up to five channel cards (5E-06 per hour), one core each in mode `default`, prices of the case study's platform | **illustrative**; rates and prices as `SafeSADF/data/case_study/platform.xml`, five channel cards so that the dual 2-of-2 of both functions fits |
+| Execution times | the case study's table, plus for the dual 2-of-2: selector 5 ms (Avoid, Stab in `lo` and `hi`); takeover 13 (Avoid), 25 (Stab, `lo`), 50 (Stab, `hi`) ms | case study: Medina et al., Sec. IV.A, via `SafeSADF/data/case_study/WCETs.xml`. Selector **illustrative**: the voter time of Medina et al.; takeover **illustrative**: 2.5 times the owner's time rounded up, the ratio of the library's takeover 25 to its computation 10 (`inputs/conf/case_study_dual_WCETs.xml`) |
+| Patterns | Avoid and Stab: triple modular redundancy, dual 2-of-2 hot, dual 2-of-2 cold (the records admissible at SIL 3); Nav, Log, Shar, Video: none | `SafeSADF/data/patterns_modes.yaml` |
+| Bindings | Nav, voters and selectors on the io card; the channels of Avoid and Stab on channel cards in every way the placement relations allow (cards interchangeable, at most five); Log with Shar, and Video, each on the io card or on any used channel card; one static order per card (the topological order of `lo`, ties Avoid's roles, Nav, Stab's roles, Log, Shar, Video, as the case study's design); TMR channels interchangeable. 4,728 bindings, 17,528 designs; the case study's design among them | enumeration, `conf_case.bindings` |
+| Period bound of the analysis | 1000 ms, non-binding | **illustrative**: the experiment measures; Medina's 50 ms is applied in `make_macros.py` to the exact periods of every mode but the takeovers, for both applications |
+| Process safety time of `uav` | none; 100, 75, 50 ms, each only where its set of late units differs from that of the next larger level; a level equal to an exact latency is written level + 1 unless that is a latency too | 100 ms (two periods) as `SafeSADF/data/case_study/desConst.xml`; 75 and 50 **illustrative** |
+| Anchor | the case study's design on its own problem: 10 scenarios, period 45 ms in every mode, latencies 45, 90, 45 ms, cost 6284, PFH 1.028E-06 | `SafeSADF/docs/usage.md` and `SafeSADF/data/case_study/README.md` |
+
+## C5: two-layer risk figure against one stochastic model (conference)
+
+| Parameter | Value | Source |
+|---|---|---|
+| Designs | the chain `Src -> P -> K` of `SafeSADF/data/risk`, P protected by the duplex standby in the io layout (Src, detector, K on the io card, P on card 1, the spare on card 2): cold with the spare's core in `default` (latency 43) or `slow` (78), hot (14) | `SafeSADF/data/risk` (values **illustrative** there) |
+| Execution times | `default`: Src 1, P 10, D 2, K 1, spare 10, takeover 25; `slow` twice these | `SafeSADF/data/risk/WCETs.xml` (**illustrative**) |
+| Rates and risk parameters | io card 5E-07, channel cards 5E-06 per hour; coverage 0.9, beta 0.02, beta_D 0.01; PST 50 | `SafeSADF/data/risk` (**illustrative**) |
+| Settings | `iec`: mission 87,600 h, proof tests every 8,760 h, MTTR 8 h; `none`: the same without repair and proof tests | `SafeSADF/data/risk/safety.xml`; `none` removes two attributes |
+| Step of the single model | near one nominal iteration (realistic: 14 time units at 1 ms each, tau = 3.89E-06 h, lambda tau = 1.94E-11, 2.25E10 steps) or near lambda_channel tau = 1E-10, 1E-08, 1E-06 and, for `iec`, 5E-06 (one hour, MTTR/8) or, for `none`, 1E-04, 1E-03, 1E-02 (accelerated); in each case the nearest tau that makes the proof-test interval (`iec`) or the mission (`none`) a whole number of steps | the time unit of the WCETs is **illustrative** (ms, as the case study); the grid of `conf_dtmc.py` |
+| Proof tests | after every multiple of T1 (a whole number of steps) | `dtmc.py` |
+| Arithmetic | 50 significant decimal digits, error bound recorded | `dtmc.py` |
+| External solver | PRISM 4.8 at every accelerated point of at most 5E07 steps, agreement within 1E-06 relative | PRISM model checker (Kwiatkowska, Norman, Parker, CAV 2011) |
 
 ## C6: cost of the analysis (conference)
 

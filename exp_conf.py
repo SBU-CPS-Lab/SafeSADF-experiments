@@ -135,6 +135,10 @@ EXPERIMENTS = {
     "c2": ("risk figure over the coverage, beta, rate and PST grid (minutes)",
            _lazy("conf_library", "c2")),
     "c3": ("risk figure against IEC 61508-6 closed forms (seconds)", _lazy("conf_iec", "c3")),
+    "c4": ("UAV case study: pattern and mapping alternatives, risk at three PSTs (detached)",
+           _lazy("conf_case", "c4")),
+    "c5": ("two-layer risk figure against one stochastic model, PRISM check (minutes, alone)",
+           _lazy("conf_dtmc", "c5")),
     "c6": ("cost of the analysis against protected actors and fault units (minutes)",
            _lazy("conf_scaling", "c6")),
 }

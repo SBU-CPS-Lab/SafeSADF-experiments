@@ -27,6 +27,8 @@ seconds, or run any experiment again.
 | `exp_conf.py` | the experiments of the conference paper (registry; S0) |
 | `conf_library.py` | C1 (pattern library on small graphs) and C2 (risk figure) |
 | `conf_iec.py`, `iec61508.py` | C3 and the closed forms of IEC 61508-6 it is compared with |
+| `conf_case.py` | C4 (the UAV case study: pattern and mapping alternatives) |
+| `conf_dtmc.py`, `dtmc.py` | C5 and the single discrete-time Markov chain of timing and failures it compares the two-layer risk figure with |
 | `conf_scaling.py` | C6 (cost of the analysis) |
 | `designs.py` | designs built with SafeSADF's composition: layouts, bindings, static orders |
 | `problems.py` | the problem files of the experiments, written at run time to `results/tmp/` |
@@ -51,6 +53,17 @@ cd SafeSADF-experiments
 SafeSADF/tools/build_sdf3.sh             # SDF3 into SafeSADF/third_party/sdf3, about 4 min
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+```
+
+C5 also needs [PRISM](https://www.prismmodelchecker.org) 4.8 (GPL-2, needs
+Java) in `build/prism`, which is not tracked (tarball SHA-256
+`914fd3ca1ba3670080a61f068ecadfaf3e5af3a371f8b9ca71f6f46f385a154a`):
+
+```bash
+mkdir -p build && cd build
+curl -LO https://github.com/prismmodelchecker/prism/releases/download/v4.8/prism-4.8-linux64-x86.tar.gz
+tar xzf prism-4.8-linux64-x86.tar.gz && mv prism-4.8-linux64-x86 prism
+(cd prism && ./install.sh) && cd ..
 ```
 
 The tool is not installed: `paths.py` puts `SafeSADF/src` on the import path,
@@ -90,10 +103,13 @@ started detached, for example
 | C1b: two protected actors, every binding onto 2 to 4 cards | `harness.py c1b` | `results/conf/c1b_pairs.csv` | conference | about 4 min (7 processes) |
 | C2: risk figure over coverage, common cause, failure rate and process safety time | `harness.py c2` | `results/conf/c2_anchor.csv`, `c2_designs.csv`, `c2_risk.csv` | conference | about 25 min (7 processes) |
 | C3: risk figure against IEC 61508-6's closed forms | `harness.py c3` | `results/conf/c3_iec.csv` | conference | about 1 min (7 processes) |
+| C4: UAV case study, every pattern and mapping alternative of a binding family, risk at three process safety times | `harness.py c4` | `results/conf/c4_anchor.csv`, `c4_designs.csv`, `c4_risk.csv` | conference | about 2 h (7 processes) |
+| C5: two-layer risk figure against one stochastic model of timing and failures | `harness.py c5` | `results/conf/c5_two_layer.csv`, `c5_prism.csv`, `c5_dtmc.csv` | conference | about 5 min (one process: it measures time) |
 | C6: cost of the analysis against protected actors and fault units | `harness.py c6` | `results/conf/c6_scaling.csv` | conference | about 15 min (one process: it measures time) |
 
 C1b reads nothing of C1a; C2 reads C1b's rows (its design set), so it runs
-after C1b. C6 measures wall-clock times: run it alone on the machine. C6
+after C1b. C4 checks every design before it computes the risk rows, and
+stops if one fails. C5 and C6 measure solve times: run them alone. C6 measures wall-clock times: run it alone on the machine. C6
 needs SDF3's source checkout (`SafeSADF/third_party/sdf3/src`), from which
 `derive_sdf3.py` derives the `mp3decoder` inputs into `build/`.
 
@@ -108,7 +124,7 @@ needs SDF3's source checkout (`SafeSADF/third_party/sdf3/src`), from which
   The checker runs in a process of its own (`checkworker.py`), which loads
   nothing of the tool but `safesadf.check`, reads each problem once and
   writes the check log of every design (`runs/`, not tracked).
-- **Risk figures** (C2, C3, C6) are recomputed by the checker by its own
+- **Risk figures** (C2, C3, C4, C5, C6) are recomputed by the checker by its own
   method (uniformisation in decimal arithmetic) and compared with the
   evaluator's. A C2 row whose process safety time lies below a takeover
   latency of its design misses that PST on purpose: the checker then fails
@@ -119,6 +135,21 @@ needs SDF3's source checkout (`SafeSADF/third_party/sdf3/src`), from which
   a cold spare that fires in no health scenario, because the loss it would
   take over from also stops the application. A design file cannot bind such
   a node; these bindings are counted, not analysed.
+- **Takeover latencies.** SDF3 measures a latency against the nominal
+  period it computed, six digits, raised by 1e-5; the figure carries that
+  reference's excess over the exact period twice. The checker allows it
+  (SafeSADF's `latency_tolerance`, from the reference the evaluation file
+  states) on top of 2e-5 for SDF3's digits, and fails a reference that is
+  not within the tolerance of the exact period.
+- **The single model of C5** (`dtmc.py`) shares no code with SafeSADF's risk
+  figure; its scenarios are written here and their max-plus matrices come
+  from SafeSADF's exact analysis, whose periods and latencies it reproduces
+  (C5's rows record them; `make_macros.py` compares them with the checker's).
+  It is solved by repeated squaring in 50-digit decimal arithmetic with an
+  error bound; where the mission has at most 1E5 steps, forward iteration
+  must agree within the bound; at the accelerated points of at most 5E7
+  steps PRISM 4.8 must agree within 1E-6 relative (`validated_by=prism`,
+  else `exact`).
 - **Models that are not designs** (a model built by hand, a grid of closed
   forms) say in `validated_by` what they were checked against: `exact`
   means that SDF3's figures lie within its tolerance of SafeSADF's exact
@@ -138,6 +169,12 @@ needs SDF3's source checkout (`SafeSADF/third_party/sdf3/src`), from which
 | `results/conf/c2_designs.csv` | C2: the design set with its exact latencies, checked without rates |
 | `results/conf/c2_risk.csv` | C2: per design, spare mode, coverage, beta, failure rate and process safety time the PFH, F_unsafe(T), F_safe(T), the late units, the checker's PFH and verdict |
 | `results/conf/c3_iec.csv` | C3: per architecture and grid point the chain's PFH, the closed form, the relative deviation, the checker's PFH and verdict |
+| `results/conf/c4_anchor.csv` | C4: the case study's design on SafeSADF's problem and on C4's, against its documented figures |
+| `results/conf/c4_designs.csv` | C4: per pattern and variant of Avoid and Stab and binding (`\|` between cards, io card first) the periods per health mode and per scenario (SDF3 and exact), the latencies, cards, costs, the PFH without a PST, the check verdict and the times |
+| `results/conf/c4_risk.csv` | C4: per design and PST level where its late units change the PST written, the late units, the PFH per application and in total, the checker's PFH and verdict |
+| `results/conf/c5_two_layer.csv` | C5: per design and setting SafeSADF's figure (evaluator and checker), the periods and latency |
+| `results/conf/c5_prism.csv` | C5: per design, setting and accelerated point PRISM's probability of `unsafe` against the exact one |
+| `results/conf/c5_dtmc.csv` | C5: per design, setting and step length the single model's F_unsafe(T), F_safe(T), PFH, error bound, states, the gaps between correct outputs it realises, its periods and SafeSADF's latency computed on its scenarios, the second method's figure, the build and solve times |
 | `results/conf/c6_scaling.csv` | C6: per model, pattern, layout and k the nodes, fault units, scenarios, SDF3 calls, analysis, risk and check times, and SDF3's largest relative distance from the exact figures |
 | `results/env.txt` | machine, Python and packages, SafeSADF, SafeDSE and SDF3 commits, MiniZinc and its solvers |
 

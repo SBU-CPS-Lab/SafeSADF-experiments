@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Execution times in ms of the roles that the dual 2-of-2 with a standby
+     pair (`dual_two_of_two_standby` of SafeSADF/data/patterns_modes.yaml)
+     needs on the UAV case study and that the case study's own table
+     (SafeSADF/data/case_study/WCETs.xml) does not have. C4 merges the two
+     tables at run time (conf_case.py); every other time is the case study's.
+     All values here are illustrative:
+
+     - selector: 5, the time that Medina, Borde and Pautet (SIES 2016,
+       Sec. IV.A) give to their voters; a selector passes the result of one
+       pair, which is at most a voter's work;
+     - takeover (start-up, state restore and the computation of the standby
+       pair's first iteration): 2.5 times the owner's time, rounded up to a
+       whole ms, the ratio of the pattern library's reference times
+       (takeover 25 for a computation of 10, SafeSADF/data/library/WCETs.xml).
+
+     The keys follow the owner's key in each scenario of the application:
+     Avoid (scenario lo), Stab_LO and Stab_HI. -->
+<WCET_table>
+  <mapping task_type="selector_Avoid"><wcet processor="default" mode="default" wcet="5"/></mapping>
+  <mapping task_type="selector_Stab_LO"><wcet processor="default" mode="default" wcet="5"/></mapping>
+  <mapping task_type="selector_Stab_HI"><wcet processor="default" mode="default" wcet="5"/></mapping>
+  <mapping task_type="takeover_Avoid"><wcet processor="default" mode="default" wcet="13"/></mapping>
+  <mapping task_type="takeover_Stab_LO"><wcet processor="default" mode="default" wcet="25"/></mapping>
+  <mapping task_type="takeover_Stab_HI"><wcet processor="default" mode="default" wcet="50"/></mapping>
+</WCET_table>
