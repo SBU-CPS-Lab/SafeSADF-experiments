@@ -342,8 +342,16 @@ def _shares(act: Active, binding: Mapping[str, int]) -> tuple[bool, bool]:
 
 
 def _run_c1b(task) -> dict:
+    prob = pair_problem(task["pattern"])
+    where = RUNS / "c1b" / task["pattern"] / f"{task['variant_p1']}_{task['variant_p2']}" / \
+        task["binding"].replace("|", "__").replace(",", "-")
+    return c1b_row(task, prob, where)
+
+
+def c1b_row(task, prob: Path, where: Path) -> dict:
+    """One binding of C1b on the problem `prob`: its design, analysis and
+    check, or the reason it is no design."""
     pattern = task["pattern"]
-    prob = pair_problem(pattern)
     act = active(prob, "chain2", pair_choice(pattern))
     base = parse_base(task["binding"])
     binding = {n: s for s, order in base.items() for n in order}
@@ -363,8 +371,6 @@ def _run_c1b(task) -> dict:
         # the design file cannot bind a node that fires in no scenario
         return {"status": NO_DESIGN, "check_ok": "",
                 "check_failed": [f"fires in no health scenario: {', '.join(never)}"]}
-    where = RUNS / "c1b" / pattern / f"{task['variant_p1']}_{task['variant_p2']}" / \
-        task["binding"].replace("|", "__").replace(",", "-")
     res = analyse_and_check(prob, design, where)
     cols = timing_columns(res, "chain2")
     cols["spare_shares_owner"], cols["spare_shares_other"] = _shares(act, binding)

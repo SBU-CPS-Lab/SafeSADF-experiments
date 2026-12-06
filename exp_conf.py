@@ -141,4 +141,10 @@ EXPERIMENTS = {
            _lazy("conf_dtmc", "c5")),
     "c6": ("cost of the analysis against protected actors and fault units (minutes)",
            _lazy("conf_scaling", "c6")),
+    "risk_split": ("unprotected chain and the split of the PFH by source (seconds)",
+                 _lazy("conf_extra", "risk_split")),
+    "peak_memory": ("peak memory of the largest models of C6 (about 10 min, detached)",
+                _lazy("conf_extra", "peak_memory")),
+    "wcet_sweep": ("cold against hot over eight random WCET tables (about 10 min, detached)",
+                 _lazy("conf_extra", "wcet_sweep")),
 }

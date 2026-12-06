@@ -30,6 +30,7 @@ seconds, or run any experiment again.
 | `conf_case.py` | C4 (the UAV case study: pattern and mapping alternatives) |
 | `conf_dtmc.py`, `dtmc.py` | C5 and the single discrete-time Markov chain of timing and failures it compares the two-layer risk figure with |
 | `conf_scaling.py` | C6 (cost of the analysis) |
+| `conf_extra.py` | further checks of the conference results: the unprotected chain and the split of the PFH, peak memory, cold against hot over random WCET tables |
 | `designs.py` | designs built with SafeSADF's composition: layouts, bindings, static orders |
 | `problems.py` | the problem files of the experiments, written at run time to `results/tmp/` |
 | `checkworker.py` | the independent checker in a process of its own, fed one design per line |
@@ -106,9 +107,14 @@ started detached, for example
 | C4: UAV case study, every pattern and mapping alternative of a binding family, risk at three process safety times | `harness.py c4` | `results/conf/c4_anchor.csv`, `c4_designs.csv`, `c4_risk.csv` | conference | about 2 h (7 processes) |
 | C5: two-layer risk figure against one stochastic model of timing and failures | `harness.py c5` | `results/conf/c5_two_layer.csv`, `c5_prism.csv`, `c5_dtmc.csv` | conference | about 5 min (one process: it measures time) |
 | C6: cost of the analysis against protected actors and fault units | `harness.py c6` | `results/conf/c6_scaling.csv` | conference | about 15 min (one process: it measures time) |
+| Risk split: the unprotected chain at the reference point of C2, and the PFH of the unprotected chain and of the cold duplex split by the state a dangerous failure leaves from | `harness.py risk_split` | `results/conf/risk_baseline.csv`, `risk_split.csv` | conference | seconds |
+| Peak memory of the largest models of C6, each in a process of its own under `/usr/bin/time -v` | `harness.py peak_memory` | `results/conf/peak_memory.csv` | conference | about 10 min (one process) |
+| WCET sweep: cold against hot on two protected actors over eight random WCET tables | `harness.py wcet_sweep` | `results/conf/wcet_sweep.csv` | conference | about 12 min (7 processes) |
 
 C1b reads nothing of C1a; C2 reads C1b's rows (its design set), so it runs
-after C1b. C4 checks every design before it computes the risk rows, and
+after C1b. The WCET sweep runs C1b's bindings (the same variant on both
+actors, hot and cold) on other WCET tables. The memory runs reuse C6's row
+function and compare their figures with C6's rows. C4 checks every design before it computes the risk rows, and
 stops if one fails. C5 and C6 measure solve times: run them alone. C6 measures wall-clock times: run it alone on the machine. C6
 needs SDF3's source checkout (`SafeSADF/third_party/sdf3/src`), from which
 `derive_sdf3.py` derives the `mp3decoder` inputs into `build/`.

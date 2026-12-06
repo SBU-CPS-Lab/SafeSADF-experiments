@@ -108,3 +108,17 @@ Problems are written at run time by `problems.py` into `results/tmp/problems/`
 | Case study | the reference design of `SafeSADF/data/case_study` | Medina, Borde and Pautet, SIES 2016 (graph, times, period); platform and safety values illustrative (`SafeSADF/data/case_study/README.md`) |
 | mp3decoder | SDF3's `mp3decoder.xml` (SDF3 7486f5b, five scenarios, 30 actors), derived at run time into `build/` by `derive_sdf3.py`: a type per actor and scenario, the WCET table from the file's `arm7` times | execution times **as shipped with SDF3** (their publication is not traced) |
 | mp3decoder protection | `PolySynthRight`, the actor with the largest execution time without a self-loop, by the cold duplex standby; detector, standby and takeover times at 2, 3 and 25 tenths of its time; its copies on card 1, the spare's on card 2, all else on the io card | **illustrative**; ratios of the library's times |
+
+## Further checks of the conference results (conference)
+
+| Parameter | Value | Source |
+|---|---|---|
+| Unprotected chain | the chain of C2 with P left unprotected (`none`); P claims SIL 1, what `none` provides; platform, failure rates, risk parameters and reference point as C2; both layouts (they coincide: P sits on a card of its own) | **illustrative**; as C2 |
+| Split of the PFH | per source state of the chain; out of `nominal` split by cause (undetected failure of a unit that drives the output, detected loss with a late takeover, common cause) from SafeSADF's public risk functions; the causes must add up to the chain's rate and the parts to the checker's PFH (relative 1e-9) | method; no input value |
+| Ties of the ranking | two PFH values are tied when they differ by at most 1E-09 relative | the checker's relative tolerance on the risk figure |
+| Kendall's tau | tau-b | the variant of `scipy.stats.kendalltau` |
+| Tests counted | `SafeSADF/tests/test_check.py`, `test_check_modes.py`, `test_check_risk.py` at the pinned commit. Mutation test: a function named `test_a_*_fails_*`, `test_an_*_fails_*` or `test_mutation_is_rejected_by_its_record`; hand-value test: a function that asserts a figure of the checker (`.figures[...]`) equal to a literal worked out in the test. The list is `generated/conf/data/checker_tests.csv` | the test files |
+| Peak memory | `/usr/bin/time -v` around one C6 row in a process of its own, with the largest chain (TMR, layout `own`, k = 32), `mp3decoder` and the case study; the largest resident size of the process (`rss_self`), of its largest child (SDF3 or the checker, `rss_children`) and of the tree (`rss_tree`) | method |
+| Workers of the case-study run | the CPU count minus one (7 on the recorded machine) | `conf_case.py` |
+| Random WCET tables | every task type of `inputs/conf/chain2_WCETs.xml` (one draw each, in file order) has its time of mode `default` multiplied by a factor uniform in [0.5, 1.5] and rounded to a whole number of at least 1; mode `slow` keeps twice that time; seeds 3001 to 3008 (`random.Random(seed)`) | **illustrative**; the spread is a choice of this experiment |
+| Bindings of the sweep | C1b's: every binding of the chain of two protected actors onto 2 to 4 cards that meets the placement relations, the same variant (hot or cold) on both actors, for the duplex standby and the degraded fallback | C1b |
