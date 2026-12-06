@@ -31,6 +31,7 @@ seconds, or run any experiment again.
 | `conf_dtmc.py`, `dtmc.py` | C5 and the single discrete-time Markov chain of timing and failures it compares the two-layer risk figure with |
 | `conf_scaling.py` | C6 (cost of the analysis) |
 | `conf_extra.py` | further checks of the conference results: the unprotected chain and the split of the PFH, peak memory, cold against hot over random WCET tables |
+| `conf_exec.py`, `exec_sim.py` | execution check of the takeover latency: designs, tasks and rows; the discrete-event execution of a design's static orders with a lost fault unit, which imports nothing from SafeSADF |
 | `designs.py` | designs built with SafeSADF's composition: layouts, bindings, static orders |
 | `problems.py` | the problem files of the experiments, written at run time to `results/tmp/` |
 | `checkworker.py` | the independent checker in a process of its own, fed one design per line |
@@ -110,6 +111,7 @@ started detached, for example
 | Risk split: the unprotected chain at the reference point of C2, and the PFH of the unprotected chain and of the cold duplex split by the state a dangerous failure leaves from | `harness.py risk_split` | `results/conf/risk_baseline.csv`, `risk_split.csv` | conference | seconds |
 | Peak memory of the largest models of C6, each in a process of its own under `/usr/bin/time -v` | `harness.py peak_memory` | `results/conf/peak_memory.csv` | conference | about 10 min (one process) |
 | WCET sweep: cold against hot on two protected actors over eight random WCET tables | `harness.py wcet_sweep` | `results/conf/wcet_sweep.csv` | conference | about 12 min (7 processes) |
+| Execution check: the takeover latency against executions of the static orders with execution times below the WCETs and a fault unit lost at a random instant | `harness.py ec2` | `results/conf/ec2_exec.csv` | conference | about 3 min (7 processes) |
 
 C1b reads nothing of C1a; C2 reads C1b's rows (its design set), so it runs
 after C1b. The WCET sweep runs C1b's bindings (the same variant on both
@@ -156,6 +158,16 @@ needs SDF3's source checkout (`SafeSADF/third_party/sdf3/src`), from which
   must agree within the bound; at the accelerated points of at most 5E7
   steps PRISM 4.8 must agree within 1E-6 relative (`validated_by=prism`,
   else `exact`).
+- **The execution check** (`exec_sim.py`) imports nothing from SafeSADF
+  (`conf_exec.independent` checks its imports and a fresh interpreter). It
+  reads the problem, the design, the evaluation file and the check log with
+  readers of its own and builds the graph of every scenario itself. A row
+  counts when its design passed the checker (as the C2 rows: a design that
+  misses its PST fails only the `latency` records of its late units), the
+  period of every health mode that the simulator measures at the WCETs
+  equals the checker's exact period, the simulator's rule for the output of
+  the iteration of the loss gives the checker's `output_lost`, and no output
+  before the fault comes later than the due schedule.
 - **Models that are not designs** (a model built by hand, a grid of closed
   forms) say in `validated_by` what they were checked against: `exact`
   means that SDF3's figures lie within its tolerance of SafeSADF's exact
@@ -181,6 +193,7 @@ needs SDF3's source checkout (`SafeSADF/third_party/sdf3/src`), from which
 | `results/conf/c5_two_layer.csv` | C5: per design and setting SafeSADF's figure (evaluator and checker), the periods and latency |
 | `results/conf/c5_prism.csv` | C5: per design, setting and accelerated point PRISM's probability of `unsafe` against the exact one |
 | `results/conf/c5_dtmc.csv` | C5: per design, setting and step length the single model's F_unsafe(T), F_safe(T), PFH, error bound, states, the gaps between correct outputs it realises, its periods and SafeSADF's latency computed on its scenarios, the second method's figure, the build and solve times |
+| `results/conf/ec2_exec.csv` | Execution check: per design, application, fault unit (or `none`, fault-free control), source model, time regime and seed, over 1,000 runs the checker's latency and nominal period, the simulator's due offset and mode periods, the cross-checks, the largest real gap and gap against the due schedule, the runs at and above the latency, the largest gap later in the post-fault mode and the decision slack |
 | `results/conf/c6_scaling.csv` | C6: per model, pattern, layout and k the nodes, fault units, scenarios, SDF3 calls, analysis, risk and check times, and SDF3's largest relative distance from the exact figures |
 | `results/env.txt` | machine, Python and packages, SafeSADF, SafeDSE and SDF3 commits, MiniZinc and its solvers |
 

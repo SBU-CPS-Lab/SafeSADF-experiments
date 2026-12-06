@@ -122,3 +122,20 @@ Problems are written at run time by `problems.py` into `results/tmp/problems/`
 | Workers of the case-study run | the CPU count minus one (7 on the recorded machine) | `conf_case.py` |
 | Random WCET tables | every task type of `inputs/conf/chain2_WCETs.xml` (one draw each, in file order) has its time of mode `default` multiplied by a factor uniform in [0.5, 1.5] and rounded to a whole number of at least 1; mode `slow` keeps twice that time; seeds 3001 to 3008 (`random.Random(seed)`) | **illustrative**; the spread is a choice of this experiment |
 | Bindings of the sweep | C1b's: every binding of the chain of two protected actors onto 2 to 4 cards that meets the placement relations, the same variant (hot or cold) on both actors, for the duplex standby and the degraded fallback | C1b |
+
+## Execution check of the takeover latency (conference)
+
+| Parameter | Value | Source |
+|---|---|---|
+| Designs | C5's three designs of `SafeSADF/data/risk` (cold with the spare's core in `default` or `slow`, hot); C1a's ten designs of the library on the card layout; the case study's own design (`SafeSADF/data/case_study/uav.design.json`); each analysed with SDF3 and checked | as C1a, C5 and C6 |
+| Units | every fault unit (card) on whose loss an application has a takeover latency; plus a fault-free control per application | the evaluation files |
+| Source models | `self_timed`: a firing starts when its core and its inputs are ready, initial tokens at time 0 (the model of the analysis); `time_triggered`: in addition, a node of an actor without input channel starts iteration k no earlier than k times the exact nominal period | method; the second is **illustrative** of a sampled plant |
+| Time regimes | `wcet`; `uniform`: W k / 1000, k uniform in [1000 f, 1000], f = 1/2 and 1/10; `two_point`: f W or W with probability 1/2 each, f = 1/10; `fast_then_slow`: f W for firings that start before the fault instant, W after, f = 1/10 | **illustrative**; W from the evaluation file |
+| Fault instant | uniform on a grid of 10^6 points over 20 nominal periods from the completion of the iteration of the first output | **illustrative** |
+| Fault | fail-silent loss of the card; a firing on it that would end after the fault instant delivers nothing, and its consumers learn it by timeout at its WCET; the next iteration runs the takeover (if any), then the post-fault scenario; a card that holds no node of nominal operation is lost in the iteration running at the fault instant | SafeSADF's latency semantics (`docs/design.md`, Takeover latency) |
+| Application scenarios | the case study's `lo` and `hi`: a random walk, uniform over the transitions of each state | **illustrative** |
+| Horizon | 5 iterations after the first output of a post-fault iteration; at most 300 iterations after the loss | method |
+| Due schedule | output k due at k mu + lat_nom: mu the checker's exact nominal period (the latency record's reference), lat_nom the largest lateness of a nominal execution at the WCETs with the same source model (60 iterations; for the case study every 8-iteration prefix of `lo`/`hi` followed by a constant tail) | method |
+| Mode periods measured | at the WCETs, the largest advance of a node per iteration between iterations 200 and 400 (case study: constant and alternating `lo`/`hi`) | method |
+| Runs and seeds | 1,000 runs per row; seeds 3001 to 3420 in task order, run r of seed s from `random.Random(s * 1000003 + r)` | **illustrative** |
+

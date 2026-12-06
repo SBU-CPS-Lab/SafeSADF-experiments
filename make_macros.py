@@ -14,6 +14,8 @@ A row becomes a number only when it is validated:
   else (`latency_gate`);
 - a C1b binding that is no design (`no_design:spare_never_fires`) is
   counted, not gated;
+- an EC2 row (execution check) only with its design checked as above and
+  the simulator's cross-checks passed (`ec2_validated`);
 - any other row according to its `validated_by` column: `exact` needs
   `sdf3_agrees`, SDF3's figures within its tolerance of the exact analysis.
 
@@ -40,6 +42,7 @@ from pathlib import Path
 import conf_case
 import conf_library
 import conf_extra
+import exec_sim
 import paths
 from harness import git_state
 
@@ -1409,6 +1412,158 @@ def conf_c5(p: Paper) -> None:
     p.data("c5_dtmc.csv", [{**o, "gap": float(o["gap"])} for o in out], list(out[0]))
 
 
+def ec2_validated(row: dict, where: str) -> bool:
+    """An EC2 row counts when its design passed the checker (or missed its
+    PST exactly as R17 allows), the simulated period of every mode equals the
+    checker's exact one, the simulated lost or kept output equals the
+    checker's, and no output before the fault came later than the due
+    schedule."""
+    if not latency_gate(row, where):
+        return False
+    if row["periods_match"] != "True":
+        warn(f"{where}: simulated mode periods differ from the checker's; left out")
+        return False
+    if row["unit"] != "none" and row["lost_rule_match"] != "True":
+        warn(f"{where}: lost output differs from the checker's; left out")
+        return False
+    if row["late_before"] not in ("0", ""):
+        warn(f"{where}: {row['late_before']} outputs later than the due schedule; left out")
+        return False
+    if row["unit"] != "none" and (row["skipped_runs"] != "0" or row["no_output_runs"] != "0"):
+        warn(f"{where}: runs without a measured gap; left out")
+        return False
+    return True
+
+
+# EC2 expectations: at the WCETs, self-timed, every run of every library and
+# data/risk design meets its latency exactly (the analysis is tight there)
+EC2_CASE = "case_reference"
+EC2_DROPPED = ("case_reference", "uav", "f2")   # Log and Shar dropped: lo has no output
+
+
+def conf_ec2(p: Paper) -> None:
+    rows = read(paths.CONF_RESULTS / "ec2_exec.csv")
+    if not rows:
+        return
+    good = []
+    for r in rows:
+        if not ec2_validated(r, f"ec2_exec.csv {r['design']} {r['app']} {r['unit']} "
+                                f"{r['source']} {r['regime']} {r['fraction']}"):
+            return
+        good.append(r)
+    fault = [r for r in good if r["unit"] != "none"]
+    ctl = [r for r in good if r["unit"] == "none"]
+    F = Fraction
+    pair = lambda r: (r["design"], r["app"], r["unit"])            # noqa: E731
+    pairs = sorted({pair(r) for r in fault})
+    p.macro("ExecRows", len(good))
+    p.macro("ExecRuns", sum(int(r["runs"]) for r in good))
+    p.macro("ExecFaultRuns", sum(int(r["measured_runs"]) for r in fault))
+    p.macro("ExecRunsPerRow", good[0]["runs"])
+    p.macro("ExecDesigns", len({r["design"] for r in good}))
+    p.macro("ExecPairs", len(pairs))
+    p.macro("ExecRegimes", len({(r["regime"], r["fraction"]) for r in good}))
+    p.macro("ExecWindowPeriods", exec_sim.FAULT_WINDOW)
+    p.macro("ExecFractionLow", num(min(F(r["fraction"]) for r in good), 1))
+    p.macro("ExecSeedFirst", min(int(r["seed"]) for r in good))
+    p.macro("ExecSeedLast", max(int(r["seed"]) for r in good))
+
+    def by(src):
+        return [r for r in fault if r["source"] == src]
+    st, tt = by("self_timed"), by("time_triggered")
+    # against the due schedule, self-timed (the analysis' own model)
+    due_bad = [r for r in st if int(r["exceed_due"])]
+    if {pair(r) for r in due_bad} - {EC2_DROPPED}:
+        warn(f"ec2: due gap above the latency for {sorted({pair(r) for r in due_bad})}")
+    p.macro("ExecSelfDueExceedPairs", len({pair(r) for r in due_bad}))
+    p.macro("ExecSelfDueWithinPairs", len(pairs) - len({pair(r) for r in due_bad}))
+    p.macro("ExecSelfDueExceedRuns", sum(int(r["exceed_due"]) for r in due_bad))
+    wc = {pair(r): r for r in st if r["regime"] == "wcet"}
+    tight = [k for k, r in wc.items() if int(r["at_bound_due"]) == int(r["measured_runs"])]
+    reached = [k for k, r in wc.items() if int(r["at_bound_due"]) > 0]
+    lib = [k for k in wc if k[0] != EC2_CASE]
+    if set(lib) - set(tight):
+        warn(f"ec2: at the WCETs not every run meets the latency: {sorted(set(lib) - set(tight))}")
+    p.macro("ExecWcetTightPairs", len(tight))
+    p.macro("ExecWcetReachedPairs", len(reached))
+    p.macro("ExecLibPairs", len(lib))
+    case_ok = [k for k in wc if k[0] == EC2_CASE and k != EC2_DROPPED]
+    p.macro("ExecCaseWcetAtBoundMin", min(int(wc[k]["at_bound_due"]) for k in case_ok))
+    p.macro("ExecCaseWcetAtBoundMax", max(int(wc[k]["at_bound_due"]) for k in case_ok))
+    for name, k in (("RiskCold", ("risk_cold", "chain", "f1")),
+                    ("RiskColdSlow", ("risk_cold_slow", "chain", "f1")),
+                    ("RiskHot", ("risk_hot", "chain", "f1")),
+                    ("DualCold", ("lib_dual_two_of_two_standby_cold", "chain", "f1")),
+                    ("RecoveryBlock", ("lib_recovery_block_default", "chain", "f1"))):
+        r = wc[k]
+        p.macro(f"Exec{name}L", frac(r["L_exact"]))
+        p.macro(f"Exec{name}DueMax", frac(r["gap_due_max"]))
+        p.macro(f"Exec{name}RealMax", frac(r["gap_real_max"]))
+        p.macro(f"Exec{name}FirstGap", frac(r["first_gap_real_max"]))
+    # the dropped sink of the case study
+    d = [r for r in st if pair(r) == EC2_DROPPED]
+    if d:
+        L = F(d[0]["L_exact"])
+        dw = wc[EC2_DROPPED]
+        p.macro("ExecDroppedL", frac(L))
+        p.macro("ExecDroppedDueMax", frac(max(F(r["gap_due_max"]) for r in d)))
+        p.macro("ExecDroppedRealMax", frac(max(F(r["gap_real_max"]) for r in d)))
+        p.macro("ExecDroppedWcetDueMax", frac(dw["gap_due_max"]))
+        p.macro("ExecDroppedWcetExceedRuns", dw["exceed_due"])
+        p.macro("ExecDroppedWcetExceedPct",
+                pct(int(dw["exceed_due"]) / int(dw["measured_runs"]), 1))
+        p.macro("ExecDroppedPst", 100)        # SafeSADF/data/case_study/desConst.xml
+    # the real gap (R1-2), self-timed and time-triggered, without the dropped sink
+    for tag, rs in (("Self", st), ("Tt", tt)):
+        rs2 = [r for r in rs if pair(r) != EC2_DROPPED]
+        ex = [r for r in rs2 if int(r["exceed_real"])]
+        p.macro(f"Exec{tag}RealExceedPairs", len({pair(r) for r in ex}))
+        p.macro(f"Exec{tag}RealExceedRuns", sum(int(r["exceed_real"]) for r in ex))
+        ratio = lambda r: F(r["gap_real_max"]) / F(r["L_exact"])   # noqa: E731
+        p.macro(f"Exec{tag}RealRatioMax", num(max(ratio(r) for r in rs2), 2))
+        p.macro(f"Exec{tag}RealRatioMaxLib",
+                num(max(ratio(r) for r in rs2 if r["design"] != EC2_CASE), 2))
+        p.macro(f"Exec{tag}RealRatioMaxCase",
+                num(max(ratio(r) for r in rs2 if r["design"] == EC2_CASE), 2))
+    # time-triggered source: the due gap beyond the self-timed model
+    ttd = [r for r in tt if int(r["exceed_due"]) and pair(r) != EC2_DROPPED]
+    p.macro("ExecTtDueExceedPairs", len({pair(r) for r in ttd}))
+    for name, design in (("DoerChecker", "lib_doer_checker_failsafe_default"),
+                         ("DualCold", "lib_dual_two_of_two_standby_cold")):
+        x = [r for r in ttd if r["design"] == design]
+        if x:
+            p.macro(f"ExecTtDue{name}Max", frac(max(F(r["gap_due_max"]) for r in x)))
+            p.macro(f"ExecTtDue{name}L", frac(x[0]["L_exact"]))
+    # fault-free controls: the gap between outputs against the nominal period
+    for tag, src in (("Self", "self_timed"), ("Tt", "time_triggered")):
+        cs = [r for r in ctl if r["source"] == src]
+        gr = lambda r: F(r["gap_real_max"]) / F(r["mu_exact"])   # noqa: E731
+        p.macro(f"ExecControl{tag}RatioMax", num(max(gr(r) for r in cs), 2))
+        p.macro(f"ExecControl{tag}RatioMaxLib",
+                num(max(gr(r) for r in cs if r["design"] != EC2_CASE), 2))
+    # decision slack: the next scenario starts before the loss is known
+    neg = sorted({pair(r) for r in fault if r["slack_negative"] not in ("0", "")})
+    p.macro("ExecSlackNegativePairs", len(neg))
+    p.macro("ExecSlackMin", frac(min(F(r["slack_min"]) for r in fault if r["slack_min"])))
+    p.macro("ExecCrossChecks", sum(1 for r in fault) + len(ctl))
+    out = []
+    for r in fault:
+        L = F(r["L_exact"])
+        out.append({"design": r["design"], "app": r["app"], "unit": r["unit"],
+                    "source": r["source"], "regime": r["regime"],
+                    "fraction": float(F(r["fraction"])), "seed": r["seed"],
+                    "runs": r["measured_runs"], "latency": float(L),
+                    "gap_due_max": float(F(r["gap_due_max"])),
+                    "gap_real_max": float(F(r["gap_real_max"])),
+                    "due_ratio": float(F(r["gap_due_max"]) / L),
+                    "real_ratio": float(F(r["gap_real_max"]) / L),
+                    "at_bound_due": r["at_bound_due"],
+                    "at_bound_share": int(r["at_bound_due"]) / int(r["measured_runs"]),
+                    "exceed_due": r["exceed_due"], "exceed_real": r["exceed_real"],
+                    "slack_min": float(F(r["slack_min"])) if r["slack_min"] else "nan"})
+    p.data("c2_exec.csv", out, list(out[0]))
+
+
 def setup(p: Paper) -> None:
     """The machine and the versions, from results/env.txt."""
     env_path = paths.RESULTS / "env.txt"
@@ -1458,6 +1613,7 @@ def main() -> int:
     conf_c3(conf)
     conf_c4(conf)
     conf_c5(conf)
+    conf_ec2(conf)
     conf_c6(conf)
     conf_cost(conf)
     conf_wcet(conf)

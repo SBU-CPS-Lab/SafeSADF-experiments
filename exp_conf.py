@@ -147,4 +147,6 @@ EXPERIMENTS = {
                 _lazy("conf_extra", "peak_memory")),
     "wcet_sweep": ("cold against hot over eight random WCET tables (about 10 min, detached)",
                  _lazy("conf_extra", "wcet_sweep")),
+    "ec2": ("execution check of the takeover latency (minutes, detached)",
+            _lazy("conf_exec", "ec2")),
 }
