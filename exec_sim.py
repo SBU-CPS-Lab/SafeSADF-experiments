@@ -76,8 +76,11 @@ the real gap (largest interval between consecutive correct outputs), the
 gap against the due schedule (largest interval from the due instant
 `(k-1) * mu + lat_nom` of the preceding correct output to output k,
 `lat_nom` the largest lateness of a nominal execution at the WCETs with the
-same source model), the first real gap (first correct output after the loss
-minus the last one before it), the largest gap between correct outputs
+same source model, over the application-scenario sequences of the
+analysis' nominal^w, in which every scenario may start and follow every
+other; the lateness over the sequences that the application's machine
+admits is kept beside it), the first real gap (first correct output after
+the loss minus the last one before it), the largest gap between correct outputs
 later in the post-fault mode, the outputs before the loss later than the
 due schedule (a check: none), and the decision slack (the start of the
 first firing of the iteration after the loss that differs from nominal
@@ -91,6 +94,7 @@ from __future__ import annotations
 import itertools
 import json
 import random
+import re
 import xml.etree.ElementTree as ET
 from collections import deque
 from dataclasses import dataclass, field
@@ -731,43 +735,52 @@ def health_after(unit: str, has_takeover: bool):
 # ---------------------------------------------------------------------------
 # Figures of the fault-free execution at the WCETs
 # ---------------------------------------------------------------------------
-def _app_sequences(model: Model) -> list[dict[str, list[str]]]:
+def _app_sequences(model: Model) -> list[tuple[dict[str, list[str]], bool]]:
     """Fixed application-scenario sequences that explore the nominal
-    executions: every prefix of length 8 over each machine's states,
-    followed by each constant tail (one sequence for SDF applications)."""
+    executions: every prefix of length 8 over the states of the
+    application's machine, followed by each constant tail (one sequence for
+    SDF applications). Each is marked with whether the machine admits it
+    (it starts in the initial state and every step is a transition); the
+    analysis' nominal^w admits them all (every scenario may start and follow
+    every other)."""
     scen = [a for a in model.prob.apps if a.has_scenarios]
     if not scen:
-        return [{}]
-    out = []
-    for a in scen:                               # one application with scenarios suffices here
-        states = list(a.transitions)
-        for pre in itertools.product(states, repeat=8):
-            if pre[0] != a.initial or any(pre[i + 1] not in a.transitions[pre[i]]
-                                          for i in range(7)):
-                continue
-            for tail in states:
-                if tail in a.transitions[pre[-1]] and tail in a.transitions[tail]:
-                    out.append({a.name: list(pre) + [tail]})
+        return [({}, True)]
     if len(scen) > 1:
         raise SimError("more than one application with scenarios is outside the simulator")
+    a = scen[0]
+    states = list(a.transitions)
+    out = []
+    for pre in itertools.product(states, repeat=8):
+        for tail in states:
+            seq = list(pre) + [tail]
+            admitted = (seq[0] == a.initial and tail in a.transitions[tail]
+                        and all(seq[i + 1] in a.transitions[seq[i]] for i in range(8)))
+            out.append(({a.name: seq}, admitted))
     return out
 
 
-def lat_nominal(model: Model, app: str, mu: Fraction, release: Fraction | None) -> Fraction:
-    """The largest lateness `t_k - k mu` of a nominal execution at the WCETs,
-    over the explored application-scenario sequences."""
-    best = None
-    for fixed in _app_sequences(model):
+def lat_nominal(model: Model, app: str, mu: Fraction,
+                release: Fraction | None) -> tuple[Fraction, Fraction]:
+    """The largest lateness `t_k - k mu` of a nominal execution at the WCETs:
+    over the explored sequences of the analysis' nominal^w (the due
+    schedule), and over those the application's machine admits."""
+    best = admitted_best = None
+    for fixed, admitted in _app_sequences(model):
         tr = simulate(model, nominal_only, AppWalk(model, None, fixed),
                       Durations("wcet", Fraction(1), random.Random(0)), LAT_HORIZON,
                       release=release)
-        for k, (_, t) in enumerate(tr.outputs[app]):
-            x = t - k * mu
-            if best is None or x > best:
-                best = x
-    if best is None:
+        xs = [t - k * mu for k, (_, t) in enumerate(tr.outputs[app])]
+        if not xs:
+            continue
+        x = max(xs)
+        if best is None or x > best:
+            best = x
+        if admitted and (admitted_best is None or x > admitted_best):
+            admitted_best = x
+    if best is None or admitted_best is None:
         raise SimError(f"{app}: no nominal output")
-    return best
+    return best, admitted_best
 
 
 def mode_period(model: Model, health: str) -> Fraction:
@@ -802,23 +815,39 @@ def _fr(x) -> str:
     return "" if x is None else str(Fraction(x))
 
 
+_LAT_NOM: dict[tuple, tuple[Fraction, Fraction]] = {}   # per process and design, app, source
+
+
+# the terms of a passing latency record: "= mu + lat(nominal*, F) - lat(nominal^w)"
+_TERMS = re.compile(r"= (-?[0-9/]+) \+ (-?[0-9/]+) - (-?[0-9/]+)")
+
+
+def _nominal_term(rec: dict | None) -> Fraction | None:
+    m = _TERMS.search(rec.get("detail", "")) if rec else None
+    return Fraction(m.group(3)) if m else None
+
+
 def check_figures(check: dict, app: str, unit: str | None) -> dict:
-    """The checker's exact figures that a row is compared with."""
+    """The checker's exact figures that a row is compared with. `nominal`
+    is the checker's lat(nominal^w), where its record states the terms of
+    the latency (a record that fails on the PST does not)."""
     fig = check.get("figures", {})
+    mine = [r for r in check.get("checks", []) if r.get("kind") == "latency"
+            and r.get("subject", "").startswith(f"{app} on loss of ")]
     rec = None
     if unit is not None:
-        rec = next((r for r in check.get("checks", []) if r.get("kind") == "latency"
-                    and r.get("subject") == f"{app} on loss of {unit}"), None)
+        rec = next((r for r in mine if r.get("subject") == f"{app} on loss of {unit}"), None)
         if rec is None:
             raise SimError(f"the check log has no latency record for {app} on loss of {unit}")
     modes = {m: Fraction(v["exact"]) for m, v in fig.get("mode_periods", {}).get(app, {}).items()}
     ref = Fraction(rec["reference"]) if rec else None
     if ref is None:
-        ref = next((Fraction(r["reference"]) for r in check.get("checks", [])
-                    if r.get("kind") == "latency" and r.get("subject", "").startswith(f"{app} on")),
-                   modes.get("nominal"))
+        ref = next((Fraction(r["reference"]) for r in mine), modes.get("nominal"))
+    nominal = _nominal_term(rec) if rec else next(
+        (x for x in map(_nominal_term, mine) if x is not None), None)
     return {"ok": bool(check.get("ok")), "L": Fraction(rec["exact"]) if rec else None,
-            "lost": rec.get("output_lost") if rec else None, "mu": ref, "modes": modes}
+            "lost": rec.get("output_lost") if rec else None, "mu": ref, "modes": modes,
+            "nominal": nominal}
 
 
 def run_row(problem: str, design: str, evaluation: str, check_log: str, app: str,
@@ -833,11 +862,18 @@ def run_row(problem: str, design: str, evaluation: str, check_log: str, app: str
     mu = cf["mu"]
     f = Fraction(fraction)
     release = mu if source == "time_triggered" else None
-    lat_nom = lat_nominal(model, app, mu, release)
-    # cross-check: the period of every mode of the application at the WCETs
+    key = (str(problem), str(design), str(evaluation), app, mu, release)
+    if key not in _LAT_NOM:
+        _LAT_NOM[key] = lat_nominal(model, app, mu, release)
+    lat_nom, lat_nom_fsm = _LAT_NOM[key]
+    # cross-checks: the period of every mode of the application at the
+    # WCETs; the nominal lateness of the self-timed model (the analysis')
     measured = {m: mode_period(model, m) for m in cf["modes"]}
     periods_match = all(measured[m] == cf["modes"][m] for m in cf["modes"])
     row = {"check_ok": cf["ok"], "mu_exact": _fr(mu), "lat_nom": _fr(lat_nom),
+           "lat_nom_fsm": _fr(lat_nom_fsm), "lat_nom_checker": _fr(cf["nominal"]),
+           "lat_nom_match": (lat_nom == cf["nominal"]
+                             if source == "self_timed" and cf["nominal"] is not None else ""),
            "mode_periods_sim": {m: _fr(x) for m, x in measured.items()},
            "periods_match": periods_match, "runs": runs}
     if unit is None:

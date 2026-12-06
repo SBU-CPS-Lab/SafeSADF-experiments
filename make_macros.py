@@ -1416,12 +1416,16 @@ def ec2_validated(row: dict, where: str) -> bool:
     """An EC2 row counts when its design passed the checker (or missed its
     PST exactly as R17 allows), the simulated period of every mode equals the
     checker's exact one, the simulated lost or kept output equals the
-    checker's, and no output before the fault came later than the due
-    schedule."""
+    checker's, the simulated nominal lateness of the self-timed model (the
+    due schedule) equals the checker's, and no output before the fault came
+    later than the due schedule."""
     if not latency_gate(row, where):
         return False
     if row["periods_match"] != "True":
         warn(f"{where}: simulated mode periods differ from the checker's; left out")
+        return False
+    if row["source"] == "self_timed" and row["lat_nom_match"] != "True":
+        warn(f"{where}: simulated nominal lateness differs from the checker's; left out")
         return False
     if row["unit"] != "none" and row["lost_rule_match"] != "True":
         warn(f"{where}: lost output differs from the checker's; left out")
@@ -1487,9 +1491,25 @@ def conf_ec2(p: Paper) -> None:
     p.macro("ExecWcetTightPairs", len(tight))
     p.macro("ExecWcetReachedPairs", len(reached))
     p.macro("ExecLibPairs", len(lib))
+    # the case study at the WCETs: the random walk reaches the worst sequence
+    # in some runs; where the due gap stays below L, the analysis' due
+    # schedule starts from a scenario that the application's machine excludes
     case_ok = [k for k in wc if k[0] == EC2_CASE and k != EC2_DROPPED]
-    p.macro("ExecCaseWcetAtBoundMin", min(int(wc[k]["at_bound_due"]) for k in case_ok))
-    p.macro("ExecCaseWcetAtBoundMax", max(int(wc[k]["at_bound_due"]) for k in case_ok))
+    case_reach = [k for k in case_ok if int(wc[k]["at_bound_due"]) > 0]
+    case_below = [k for k in case_ok if F(wc[k]["gap_due_max"]) < F(wc[k]["L_exact"])]
+    p.macro("ExecCaseWcetReachedPairs", len(case_reach))
+    p.macro("ExecCaseWcetAtBoundMin", min(int(wc[k]["at_bound_due"]) for k in case_reach))
+    p.macro("ExecCaseWcetAtBoundMax", max(int(wc[k]["at_bound_due"]) for k in case_reach))
+    p.macro("ExecCaseWcetBelowPairs", len(case_below))
+    if case_below:
+        p.macro("ExecCaseWcetBelowBy",
+                frac(min(F(wc[k]["L_exact"]) - F(wc[k]["gap_due_max"]) for k in case_below)))
+    early = {(r["design"], r["app"]): F(r["lat_nom"]) - F(r["lat_nom_fsm"])
+             for r in good if r["source"] == "self_timed"}
+    early = {k: v for k, v in early.items() if v > 0}
+    p.macro("ExecDueFsmEarlierApps", len(early))
+    if early:
+        p.macro("ExecDueFsmEarlierMax", frac(max(early.values())))
     for name, k in (("RiskCold", ("risk_cold", "chain", "f1")),
                     ("RiskColdSlow", ("risk_cold_slow", "chain", "f1")),
                     ("RiskHot", ("risk_hot", "chain", "f1")),

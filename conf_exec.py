@@ -45,13 +45,14 @@ RISK_DESIGNS = {"risk_cold": ("cold", "default"), "risk_cold_slow": ("cold", "sl
                 "risk_hot": ("hot", "default")}
 
 KEY = ["design", "app", "unit", "source", "regime", "fraction", "seed"]
-FIELDS = ["runs", "measured_runs", "check_ok", "check_failed", "late", "L_exact", "L_reported", "mu_exact", "lat_nom",
-          "mode_periods_sim", "periods_match", "output_lost_sim", "output_lost_checker",
-          "lost_rule_match", "skipped_runs", "no_output_runs", "late_before",
-          "gap_real_max", "gap_real_min", "gap_real_mean", "gap_due_max", "gap_due_min",
-          "gap_due_mean", "first_gap_real_max", "at_bound_real", "at_bound_due", "exceed_real", "exceed_due",
-          "excess_real_max", "excess_due_max", "post_gap_max", "slack_min", "slack_negative",
-          "validated_by"]
+FIELDS = ["runs", "measured_runs", "check_ok", "check_failed", "late", "L_exact", "L_reported",
+          "mu_exact", "lat_nom", "lat_nom_fsm", "lat_nom_checker", "lat_nom_sdf3",
+          "lat_nom_match", "mode_periods_sim", "periods_match", "output_lost_sim",
+          "output_lost_checker", "lost_rule_match", "skipped_runs", "no_output_runs",
+          "late_before", "gap_real_max", "gap_real_min", "gap_real_mean", "gap_due_max",
+          "gap_due_min", "gap_due_mean", "first_gap_real_max", "at_bound_real", "at_bound_due",
+          "exceed_real", "exceed_due", "excess_real_max", "excess_due_max", "post_gap_max",
+          "slack_min", "slack_negative", "validated_by"]
 
 
 # ---------------------------------------------------------------------------
@@ -96,7 +97,8 @@ def prepare(design: str) -> dict:
     files = {"problem": where / "problem.txt", "design": where / "design.json",
              "evaluation": where / "evaluation.json", "check": where / "check.json",
              "meta": where / "meta.json"}
-    if all(f.exists() for f in files.values()):
+    if all(f.exists() for f in files.values()) and \
+            "lat_nominal_sdf3" in json.loads(files["meta"].read_text()):
         return {k: (Path(v.read_text().strip()) if k == "problem" else v)
                 for k, v in files.items()}
     where.mkdir(parents=True, exist_ok=True)
@@ -132,8 +134,13 @@ def prepare(design: str) -> dict:
     missed = {(m.group(1), m.group(2)) for m in map(pat.fullmatch, failed) if m}
     if len(missed) != len(failed) or missed != {(a, u) for a, us in late.items() for u in us}:
         raise SystemExit(f"ec2: design {design} fails the checker: {failed}")
+    # SDF3's lat(nominal^w) per application and unit, relative to its reference
+    nominal = {}
+    for x in t.latencies:
+        nominal.setdefault(x.application, {})[x.unit] = x.nominal
     files["meta"].write_text(json.dumps({"check_ok": bool(v.get("ok")), "check_failed": failed,
-                                         "late": late}, indent=1) + "\n")
+                                         "late": late, "lat_nominal_sdf3": nominal},
+                                        indent=1) + "\n")
     files["problem"].write_text(str(Path(prob).resolve()) + "\n")
     return {**files, "problem": Path(prob).resolve()}
 
@@ -168,6 +175,19 @@ def run_task(task) -> dict:
     meta = json.loads(Path(f["meta"]).read_text())
     row.update(check_ok=meta["check_ok"], check_failed=meta["check_failed"],
                late=meta["late"].get(task["app"], []), validated_by="checker")
+    # SDF3's lat(nominal^w): the same for every unit of an application
+    sdf3 = meta["lat_nominal_sdf3"].get(task["app"], {})
+    x = sdf3.get(unit) if unit is not None else next(iter(sdf3.values()), None)
+    row["lat_nom_sdf3"] = "" if x is None else repr(x)
+    # where the checker's record does not state lat(nominal^w) (a design that
+    # misses its PST), the simulator's is compared with SDF3's, which is
+    # measured against the raised reference and carries six digits
+    if task["source"] == "self_timed" and row["lat_nom_match"] == "" and x is not None:
+        ref = json.loads(Path(f["evaluation"]).read_text())["latency_reference"][task["app"]]
+        lat = Fraction(row["lat_nom"])
+        tol = exec_sim.LAT_HORIZON * abs(Fraction(ref) - Fraction(row["mu_exact"])) \
+            + Fraction(1, 10 ** 5) * max(1, abs(lat))
+        row["lat_nom_match"] = abs(Fraction(x) - lat) <= tol
     return row
 
 

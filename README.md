@@ -166,7 +166,9 @@ needs SDF3's source checkout (`SafeSADF/third_party/sdf3/src`), from which
   misses its PST fails only the `latency` records of its late units), the
   period of every health mode that the simulator measures at the WCETs
   equals the checker's exact period, the simulator's rule for the output of
-  the iteration of the loss gives the checker's `output_lost`, and no output
+  the iteration of the loss gives the checker's `output_lost`, its nominal
+  lateness of the self-timed model (the due schedule) equals the checker's
+  (SDF3's where the checker's record does not state it), and no output
   before the fault comes later than the due schedule.
 - **Models that are not designs** (a model built by hand, a grid of closed
   forms) say in `validated_by` what they were checked against: `exact`
@@ -193,7 +195,7 @@ needs SDF3's source checkout (`SafeSADF/third_party/sdf3/src`), from which
 | `results/conf/c5_two_layer.csv` | C5: per design and setting SafeSADF's figure (evaluator and checker), the periods and latency |
 | `results/conf/c5_prism.csv` | C5: per design, setting and accelerated point PRISM's probability of `unsafe` against the exact one |
 | `results/conf/c5_dtmc.csv` | C5: per design, setting and step length the single model's F_unsafe(T), F_safe(T), PFH, error bound, states, the gaps between correct outputs it realises, its periods and SafeSADF's latency computed on its scenarios, the second method's figure, the build and solve times |
-| `results/conf/ec2_exec.csv` | Execution check: per design, application, fault unit (or `none`, fault-free control), source model, time regime and seed, over 1,000 runs the checker's latency and nominal period, the simulator's due offset and mode periods, the cross-checks, the largest real gap and gap against the due schedule, the runs at and above the latency, the largest gap later in the post-fault mode and the decision slack |
+| `results/conf/ec2_exec.csv` | Execution check: per design, application, fault unit (or `none`, fault-free control), source model, time regime and seed, over 1,000 runs the checker's latency and nominal period, the simulator's due offset (over the analysis' scenario sequences, and over those the application's state machine admits) and mode periods, the cross-checks, the largest real gap and gap against the due schedule, the runs at and above the latency, the largest gap later in the post-fault mode and the decision slack |
 | `results/conf/c6_scaling.csv` | C6: per model, pattern, layout and k the nodes, fault units, scenarios, SDF3 calls, analysis, risk and check times, and SDF3's largest relative distance from the exact figures |
 | `results/env.txt` | machine, Python and packages, SafeSADF, SafeDSE and SDF3 commits, MiniZinc and its solvers |
 
