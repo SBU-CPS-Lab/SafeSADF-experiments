@@ -16,6 +16,12 @@ A row becomes a number only when it is validated:
   counted, not gated;
 - an EC2 row (execution check) only with its design checked as above and
   the simulator's cross-checks passed (`ec2_validated`);
+- a row of `c4_dropped.csv` (the case study's losses that leave a scenario
+  without output) when SafeSADF's models and a rule on the inputs find the
+  same losses (`dropped_validated`); a risk figure under the rule for such
+  losses (`c4_dropped_risk.csv`) only with the checker's pass, the
+  checker's figure equal to the evaluator's, and, where C4 computed a
+  figure for the same late units, equal to it (`_c4_strict`);
 - any other row according to its `validated_by` column: `exact` needs
   `sdf3_agrees`, SDF3's figures within its tolerance of the exact analysis.
 
@@ -35,6 +41,7 @@ from __future__ import annotations
 import csv
 import json
 import re
+import subprocess
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
@@ -1138,62 +1145,100 @@ def conf_c4(p: Paper) -> None:
             "latency_max": max(Fraction(v) for v in lat.values()),
             "feasible": _c4_feasible(modes), "cost": int(r["cost_total"]),
             **{f"pfh_{k}": v for k, v in levels.items()}})
+    for o in out:
+        o["late"] = {lv: o["latency_max"] > int(lv) for lv in C4_LEVELS}
     feas = [o for o in out if o["feasible"]]
     p.macro("CaseFeasible", len(feas))
     p.macro("CaseFeasiblePct", pct(len(feas) / len(out)))
+    ref_bind = anchors.get("c4", {}).get("binding_in_c4", "")
+    ref = _c4_family(p, out, feas, ref_bind, "")
+    p.data("c4_designs.csv", [{**o, "nominal": float(o["nominal"]),
+                               "worst_mode": float(o["worst_mode"]),
+                               "latency_max": float(o["latency_max"])} for o in out],
+           [k for k in out[0] if k != "late"])
+    _c4_strict(p, good, out, ref, anchors)
+
+
+WORDS_LEVEL = {"100": "Hundred", "75": "SeventyFive", "50": "Fifty"}
+C4_DOMINATING_FIELDS = ["avoid", "stab", "binding", "channel_cards", "shared_cards", "log_shar",
+                        "video", "nominal", "worst_mode", "latency_max", "feasible", "cost",
+                        "pfh_none", "pfh_100", "pfh_75", "pfh_50", "cost_against_reference"]
+C4_TABLE_HEAD = [r"\begin{tabular}{llrrrrrrr}", r"\toprule",
+                 r"Avoid & Stab & Designs & Feasible & Cost & PFH & PFH$_{100}$ & PFH$_{75}$ & "
+                 r"PFH$_{50}$ \\", r"\midrule"]
+
+
+def _c4_family(p: Paper, out: list, feas: list, ref_bind: str, sfx: str) -> dict | None:
+    """The figures of the case study that depend on the process safety time,
+    for one reading of lateness: `o["late"][level]` and `o["pfh_<level>"]`
+    of every design. With an empty suffix: the existing macros, tables and
+    files (and the figures that do not depend on the PST); with a suffix
+    (`Strict`): only the PST-dependent macros, with the suffix, the table
+    with the reference design as its last row and the dominating designs.
+    Returns the reference design."""
+    def m(name: str, value: object, dep: bool = True) -> None:
+        if dep or not sfx:
+            p.macro(name + sfx, value)
+
     # per pair of protections: designs, feasible, cheapest and safest feasible
-    lines = [r"\begin{tabular}{llrrrrrrr}", r"\toprule",
-             r"Avoid & Stab & Designs & Feasible & Cost & PFH & PFH$_{100}$ & PFH$_{75}$ & "
-             r"PFH$_{50}$ \\", r"\midrule"]
+    lines = list(C4_TABLE_HEAD)
     for a in C4_PROTECTION:
         for b in C4_PROTECTION:
             mine = [o for o in out if o["avoid"] == a and o["stab"] == b]
             ok = [o for o in mine if o["feasible"]]
             name = "Case" + camel(a) + camel(b)
-            p.macro(name + "Designs", len(mine))
-            p.macro(name + "Feasible", len(ok))
+            m(name + "Designs", len(mine), dep=False)
+            m(name + "Feasible", len(ok), dep=False)
             cells = [C4_PROTECTION[a], C4_PROTECTION[b], len(mine), len(ok)]
             if ok:
-                p.macro(name + "MinCost", min(o["cost"] for o in ok))
+                m(name + "MinCost", min(o["cost"] for o in ok), dep=False)
                 cells.append(min(o["cost"] for o in ok))
                 for lv in ("none",) + C4_LEVELS:
                     best = min(o[f"pfh_{lv}"] for o in ok)
-                    p.macro(name + "MinPfh" + ("" if lv == "none" else WORDS_LEVEL[lv]), sci(best))
+                    m(name + "MinPfh" + ("" if lv == "none" else WORDS_LEVEL[lv]), sci(best),
+                      dep=lv != "none")
                     cells.append(rf"\num{{{sci(best)}}}")
             else:
                 cells += ["--"] * 5
             lines.append(" & ".join(str(c) for c in cells) + r" \\")
-    lines += [r"\bottomrule", r"\end{tabular}"]
-    p.table("c4_case.tex", lines)
     # the reference design among the alternatives (TMR for both, the
     # case study's binding), the cheapest and the safest feasible design
-    ref_bind = anchors.get("c4", {}).get("binding_in_c4", "")
     ref = [o for o in out if o["avoid"] == "tmr" and o["stab"] == "tmr" and o["binding"] == ref_bind]
     if len(ref) != 1:
-        warn(f"c4: the reference binding {ref_bind!r} is not one design of the set")
+        if not sfx:
+            warn(f"c4: the reference binding {ref_bind!r} is not one design of the set")
+        ref = None
     else:
         ref = ref[0]
-        p.macro("CaseRefInSetCost", ref["cost"])
-        p.macro("CaseRefInSetPfhFifty", sci(ref["pfh_50"]))
-        p.macro("CaseRefCheaper", sum(o["cost"] < ref["cost"] for o in feas))
-        p.macro("CaseRefSafer", sum(o["pfh_50"] < ref["pfh_50"] for o in feas))
-        p.macro("CaseRefDominated", sum(o["cost"] <= ref["cost"] and o["pfh_50"] <= ref["pfh_50"]
-                                        and (o["cost"], o["pfh_50"]) != (ref["cost"], ref["pfh_50"])
-                                        for o in feas))
+        m("CaseRefInSetCost", ref["cost"], dep=False)
+        m("CaseRefInSetPfhFifty", sci(ref["pfh_50"]))
+        m("CaseRefCheaper", sum(o["cost"] < ref["cost"] for o in feas), dep=False)
+        m("CaseRefSafer", sum(o["pfh_50"] < ref["pfh_50"] for o in feas))
+        m("CaseRefDominated", sum(o["cost"] <= ref["cost"] and o["pfh_50"] <= ref["pfh_50"]
+                                  and (o["cost"], o["pfh_50"]) != (ref["cost"], ref["pfh_50"])
+                                  for o in feas))
+    if not sfx:
+        p.table("c4_case.tex", lines + [r"\bottomrule", r"\end{tabular}"])
+    elif ref is not None:
+        cells = [C4_PROTECTION[ref["avoid"]], C4_PROTECTION[ref["stab"]],
+                 r"\multicolumn{2}{c}{published}", ref["cost"]] + \
+            [rf"\num{{{sci(ref[f'pfh_{k}'])}}}" for k in ("none",) + C4_LEVELS]
+        p.table("c4_case_with_ref.tex", lines + [r"\midrule", " & ".join(str(c) for c in cells)
+                                                 + r" \\", r"\bottomrule", r"\end{tabular}"])
     cheap = min(feas, key=lambda o: (o["cost"], o["pfh_50"]))
     safe = min(feas, key=lambda o: (o["pfh_50"], o["cost"]))
     for tag, o in (("Cheapest", cheap), ("Safest", safe)):
-        p.macro(f"Case{tag}Cost", o["cost"])
-        p.macro(f"Case{tag}PfhFifty", sci(o["pfh_50"]))
-        p.macro(f"Case{tag}Avoid", C4_PROTECTION[o["avoid"]])
-        p.macro(f"Case{tag}Stab", C4_PROTECTION[o["stab"]])
+        m(f"Case{tag}Cost", o["cost"])
+        m(f"Case{tag}PfhFifty", sci(o["pfh_50"]))
+        m(f"Case{tag}Avoid", C4_PROTECTION[o["avoid"]])
+        m(f"Case{tag}Stab", C4_PROTECTION[o["stab"]])
     front = sorted({(o["cost"], o["pfh_50"]) for o in feas})
     pareto, best = [], float("inf")
     for c, f in front:
         if f < best:
             pareto.append((c, f))
             best = f
-    p.macro("CaseParetoPoints", len(pareto))
+    m("CaseParetoPoints", len(pareto))
     # cold against hot on the same binding: the PFH at PST 50 and at none
     by = {(o["avoid"], o["stab"], o["binding"]): o for o in out}
     pairs = [(o, by[(o["avoid"], "dual_hot", o["binding"])]) for o in out
@@ -1206,97 +1251,288 @@ def conf_c4(p: Paper) -> None:
         # the cold variant misses PST 50 where the hot one on the same binding meets it
         only = [(c, h) for c, h in pairs if c["pfh_50"] != c["pfh_none"]
                 and h["pfh_50"] == h["pfh_none"]]
-        p.macro("CaseColdHotPairs", len(pairs))
-        p.macro("CaseColdHotNoneMin", num(min(rnone), 2))
-        p.macro("CaseColdHotNoneMax", num(max(rnone), 2))
-        p.macro("CaseColdHotFiftyMin", num(min(r50), 2))
-        p.macro("CaseColdHotFiftyMax", num(max(r50), 2))
-        p.macro("CaseColdOnlyLateFifty", len(only))
+        m("CaseColdHotPairs", len(pairs), dep=False)
+        m("CaseColdHotNoneMin", num(min(rnone), 2), dep=False)
+        m("CaseColdHotNoneMax", num(max(rnone), 2), dep=False)
+        m("CaseColdHotFiftyMin", num(min(r50), 2))
+        m("CaseColdHotFiftyMax", num(max(r50), 2))
+        m("CaseColdOnlyLateFifty", len(only))
         if only:
             ro = [c["pfh_50"] / h["pfh_50"] for c, h in only]
-            p.macro("CaseColdOnlyLateRatioMin", num(min(ro), 1))
-            p.macro("CaseColdOnlyLateRatioMax", num(max(ro), 1))
-    _c4_reference(p, out, feas, ref, pairs)
-    p.data("c4_designs.csv", [{**o, "nominal": float(o["nominal"]),
-                               "worst_mode": float(o["worst_mode"]),
-                               "latency_max": float(o["latency_max"])} for o in out],
-           list(out[0]))
+            m("CaseColdOnlyLateRatioMin", num(min(ro), 1))
+            m("CaseColdOnlyLateRatioMax", num(max(ro), 1))
+    _c4_reference(p, out, feas, ref, pairs, sfx)
+    return ref
 
 
-WORDS_LEVEL = {"100": "Hundred", "75": "SeventyFive", "50": "Fifty"}
-C4_DOMINATING_FIELDS = ["avoid", "stab", "binding", "channel_cards", "shared_cards", "log_shar",
-                        "video", "nominal", "worst_mode", "latency_max", "feasible", "cost",
-                        "pfh_none", "pfh_100", "pfh_75", "pfh_50", "cost_against_reference"]
-
-
-def _c4_reference(p: Paper, out: list, feas: list, ref: object, pairs: list) -> None:
+def _c4_reference(p: Paper, out: list, feas: list, ref: object, pairs: list,
+                  sfx: str = "") -> None:
     """The reference design as a row, the designs that dominate it, the
     designs late at every PST level, and the pairs behind the cold/hot
-    comparison (a design is late at a PST level when a takeover latency
-    exceeds it)."""
+    comparison (a design is late at a PST level by `o["late"]`: a takeover
+    latency exceeds it, or, under the rule, a loss leaves a scenario without
+    output)."""
+    def m(name: str, value: object, dep: bool = True) -> None:
+        if dep or not sfx:
+            p.macro(name + sfx, value)
+
     def late(o: dict, lv: str) -> bool:
-        return o["latency_max"] > int(lv)
+        return o["late"][lv]
     for lv in C4_LEVELS:
         w = WORDS_LEVEL[lv]
         nl, nf = sum(late(o, lv) for o in out), sum(late(o, lv) for o in feas)
-        p.macro(f"CaseLate{w}", nl)
-        p.macro(f"CaseLate{w}Pct", pct(nl / len(out)))
-        p.macro(f"CaseFeasibleLate{w}", nf)
-        p.macro(f"CaseFeasibleLate{w}Pct", pct(nf / len(feas)))
+        m(f"CaseLate{w}", nl)
+        m(f"CaseLate{w}Pct", pct(nl / len(out)))
+        m(f"CaseFeasibleLate{w}", nf)
+        m(f"CaseFeasibleLate{w}Pct", pct(nf / len(feas)))
     for a in C4_PROTECTION:
         for b in C4_PROTECTION:
             mine = [o for o in out if o["avoid"] == a and o["stab"] == b]
             if not mine:
                 continue
             name = "Case" + camel(a) + camel(b)
-            p.macro(name + "LatencyMin", num(min(o["latency_max"] for o in mine), 1))
-            p.macro(name + "LatencyMax", num(max(o["latency_max"] for o in mine), 1))
+            m(name + "LatencyMin", num(min(o["latency_max"] for o in mine), 1), dep=False)
+            m(name + "LatencyMax", num(max(o["latency_max"] for o in mine), 1), dep=False)
             for lv in C4_LEVELS:
-                p.macro(f"{name}Late{WORDS_LEVEL[lv]}", sum(late(o, lv) for o in mine))
+                m(f"{name}Late{WORDS_LEVEL[lv]}", sum(late(o, lv) for o in mine))
     if pairs:
         only_old = sum(c["pfh_50"] != c["pfh_none"] and h["pfh_50"] == h["pfh_none"]
                        for c, h in pairs)
         for lv in C4_LEVELS:
             w = WORDS_LEVEL[lv]
             cl = [(late(c, lv), late(h, lv)) for c, h in pairs]
-            p.macro(f"CaseColdHotBothLate{w}", sum(a and b for a, b in cl))
-            p.macro(f"CaseColdHotBothMet{w}", sum(not a and not b for a, b in cl))
-            p.macro(f"CaseColdHotOnlyCold{w}", sum(a and not b for a, b in cl))
-            p.macro(f"CaseColdHotOnlyHot{w}", sum(b and not a for a, b in cl))
+            m(f"CaseColdHotBothLate{w}", sum(a and b for a, b in cl))
+            m(f"CaseColdHotBothMet{w}", sum(not a and not b for a, b in cl))
+            m(f"CaseColdHotOnlyCold{w}", sum(a and not b for a, b in cl))
+            m(f"CaseColdHotOnlyHot{w}", sum(b and not a for a, b in cl))
             if lv == "50" and sum(a and not b for a, b in cl) != only_old:
                 warn("c4: the pairs where only cold is late differ between the latency and the "
-                     "PFH definition")
+                     "PFH definition" + (f" ({sfx})" if sfx else ""))
         hot = [o for o in out if "dual_hot" in (o["avoid"], o["stab"])]
         for lv in C4_LEVELS:
-            p.macro(f"CaseDualHotLate{WORDS_LEVEL[lv]}Pct", pct(
+            m(f"CaseDualHotLate{WORDS_LEVEL[lv]}Pct", pct(
                 sum(late(o, lv) for o in hot) / len(hot)))
     if not isinstance(ref, dict):
         return
-    p.macro("CaseRefInSetPfhNone", sci(ref["pfh_none"]))
-    p.macro("CaseRefInSetPfhHundred", sci(ref["pfh_100"]))
-    p.macro("CaseRefInSetPfhSeventyFive", sci(ref["pfh_75"]))
-    p.macro("CaseRefInSetLatencyMax", frac(ref["latency_max"]))
-    p.macro("CaseRefInSetNominal", frac(ref["nominal"]))
-    p.macro("CaseRefInSetFeasible", "yes" if ref["feasible"] else "no")
-    cells = [C4_PROTECTION[ref["avoid"]], C4_PROTECTION[ref["stab"]], 1, int(ref["feasible"]),
-             ref["cost"]] + [rf"\num{{{sci(ref[f'pfh_{k}'])}}}" for k in ("none",) + C4_LEVELS]
-    p.table("c4_case_ref.tex", [" & ".join(str(c) for c in cells) + r" \\"])
+    m("CaseRefInSetPfhNone", sci(ref["pfh_none"]), dep=False)
+    m("CaseRefInSetPfhHundred", sci(ref["pfh_100"]))
+    m("CaseRefInSetPfhSeventyFive", sci(ref["pfh_75"]))
+    m("CaseRefInSetLatencyMax", frac(ref["latency_max"]), dep=False)
+    m("CaseRefInSetNominal", frac(ref["nominal"]), dep=False)
+    m("CaseRefInSetFeasible", "yes" if ref["feasible"] else "no", dep=False)
+    if not sfx:
+        cells = [C4_PROTECTION[ref["avoid"]], C4_PROTECTION[ref["stab"]], 1,
+                 int(ref["feasible"]), ref["cost"]] + \
+            [rf"\num{{{sci(ref[f'pfh_{k}'])}}}" for k in ("none",) + C4_LEVELS]
+        p.table("c4_case_ref.tex", [" & ".join(str(c) for c in cells) + r" \\"])
     dom_rows = []
     for lv in ("none",) + C4_LEVELS:
         w = WORDS_LEVEL.get(lv, "None")
         key = f"pfh_{lv}"
         dom = [o for o in feas if o["cost"] <= ref["cost"] and o[key] <= ref[key]
                and (o["cost"], o[key]) != (ref["cost"], ref[key])]
-        p.macro(f"CaseRefDominated{w}", len(dom))
-        p.macro(f"CaseRefDominatedCheaper{w}", sum(o["cost"] < ref["cost"] for o in dom))
-        p.macro(f"CaseRefDominatedSameCost{w}", sum(o["cost"] == ref["cost"] for o in dom))
+        m(f"CaseRefDominated{w}", len(dom), dep=lv != "none")
+        m(f"CaseRefDominatedCheaper{w}", sum(o["cost"] < ref["cost"] for o in dom),
+          dep=lv != "none")
+        m(f"CaseRefDominatedSameCost{w}", sum(o["cost"] == ref["cost"] for o in dom),
+          dep=lv != "none")
         if lv == "50":
             dom_rows = sorted(dom, key=lambda o: (o[key], o["cost"], o["binding"]))
-    p.data("c4_dominating.csv",
-           [{**o, "nominal": float(o["nominal"]), "worst_mode": float(o["worst_mode"]),
+    rows = [{**o, "nominal": float(o["nominal"]), "worst_mode": float(o["worst_mode"]),
              "latency_max": float(o["latency_max"]),
              "cost_against_reference": "equal" if o["cost"] == ref["cost"] else "lower"}
-            for o in dom_rows], C4_DOMINATING_FIELDS)
+            for o in dom_rows]
+    if not sfx:
+        p.data("c4_dominating.csv", rows, C4_DOMINATING_FIELDS)
+    else:
+        p.data("c4_dominating_strict.csv", rows,
+               C4_DOMINATING_FIELDS + ["dropped", "latency_dropped"])
+
+
+C4_STRICT_DIFF_FIELDS = ["macro", "existing", "strict"]
+
+
+def dropped_validated(row: dict, where: str) -> bool:
+    """A row of `c4_dropped.csv` counts when the two views of the losses
+    that leave a scenario without output agree (SafeSADF's models and the
+    rule on the inputs) and every such loss has a reported latency."""
+    if row.get("tool_dirty") == "True":
+        warn(f"{where}: produced from a SafeSADF checkout with local changes")
+    if row.get("validated_by") != "structure":
+        warn(f"{where}: no validation recorded; left out")
+        return False
+    if row["views_agree"] != "True":
+        warn(f"{where}: the model and the rule on the inputs disagree on the dropped outputs; "
+             f"left out")
+        return False
+    if row["latency_defined"] != "True":
+        warn(f"{where}: a dropped-output loss without a reported latency; left out")
+        return False
+    return True
+
+
+def _c4_strict(p: Paper, good: list, out: list, ref_existing: dict | None,
+               anchors: dict) -> None:
+    """The rule for losses that leave a scenario of `uav` without output
+    (conf_dropped.py): such a loss counts as late at every PST. The losses,
+    their reported latencies, the risk figures under the rule (gated by the
+    checker, agreement with the evaluator and the figures that C4 computed
+    for the same late units), every PST-dependent case-study macro again
+    with the suffix `Strict`, and the existing macros whose value differs."""
+    drows = read(paths.CONF_RESULTS / "c4_dropped.csv")
+    if not drows:
+        return
+    det = {}
+    for r in drows:
+        key = tuple(r[k] for k in C4_KEY)
+        if not dropped_validated(r, "c4_dropped.csv " + " ".join(key)):
+            return
+        det[key] = r
+    keys = [tuple(r[k] for k in C4_KEY) for r in good]
+    if set(keys) != set(det):
+        warn(f"c4_dropped.csv: {len(set(keys) - set(det))} designs missing, "
+             f"{len(set(det) - set(keys))} not designs of C4")
+        return
+    risk = {}
+    for x in read(paths.CONF_RESULTS / "c4_dropped_risk.csv"):
+        key = tuple(x[k] for k in C4_KEY)
+        where = "c4_dropped_risk.csv " + " ".join(key) + f" pst_level={x['pst_level']}"
+        if not validated(x, where):
+            return
+        if json.loads(x["late_added"]).get("uav") != json.loads(x["late"]):
+            warn(f"{where}: the checker was given other late units than the evaluator")
+            return
+        if not x["pfh_checker"] or abs(float(x["pfh"]) - float(x["pfh_checker"])) > \
+                1e-9 * float(x["pfh"]) + 1e-20:
+            warn(f"{where}: evaluator and checker disagree on the PFH")
+            return
+        risk[key + (x["pst_level"],)] = x
+    # every design in the order of `out` (the same as `good`)
+    strict, calibrated, new_sets, rel = [], 0, 0, 0.0
+    changed = {lv: 0 for lv in C4_LEVELS}
+    for r, o in zip(good, out):
+        key = tuple(r[k] for k in C4_KEY)
+        d = det[key]
+        existing, rule = json.loads(d["late_existing"]), json.loads(d["late_rule"])
+        lat = {u: Fraction(v) for u, v in json.loads(r["latency_exact"]).get("uav", {}).items()}
+        if existing != {lv: sorted(u for u, v in lat.items() if v > int(lv)) for lv in C4_LEVELS}:
+            warn(f"c4_dropped.csv {' '.join(key)}: late units differ from c4_designs.csv's")
+            return
+        if any(rule[lv] != sorted(set(existing[lv]) | set(json.loads(d["dropped"]).get("uav", [])))
+               for lv in C4_LEVELS):
+            warn(f"c4_dropped.csv {' '.join(key)}: late units under the rule are not the "
+                 f"existing ones and the dropped units")
+            return
+        s = {**o, "dropped": ";".join(json.loads(d["dropped"]).get("uav", [])),
+             "latency_dropped": ";".join(json.loads(d["latency_dropped"]).get("uav", {}).values())}
+        known = {"none": ([], o["pfh_none"])} | {lv: (existing[lv], o[f"pfh_{lv}"])
+                                                 for lv in C4_LEVELS}
+        for lv in C4_LEVELS:
+            x = risk.get(key + (lv,))
+            if rule[lv] == existing[lv]:
+                if x is not None:
+                    warn(f"c4_dropped_risk.csv {' '.join(key)} pst_level={lv}: a row where the "
+                         f"rule changes nothing")
+                    return
+                continue
+            changed[lv] += 1
+            if x is None:
+                warn(f"c4_dropped_risk.csv {' '.join(key)} pst_level={lv}: row missing")
+                return
+            if json.loads(x["late"]) != rule[lv]:
+                warn(f"c4_dropped_risk.csv {' '.join(key)} pst_level={lv}: late units "
+                     f"{x['late']} differ from the rule's {rule[lv]}")
+                return
+            f = float(x["pfh"])
+            rel = max(rel, abs(f - float(x["pfh_checker"])) / f)
+            same = [k for k, (units, _) in known.items() if units == rule[lv]]
+            if same:
+                stored = known[same[0]][1]
+                if abs(f - stored) > 1e-9 * stored:
+                    warn(f"c4_dropped_risk.csv {' '.join(key)} pst_level={lv}: PFH {f!r} differs "
+                         f"from C4's {stored!r} for the same late units")
+                    return
+                calibrated += 1
+            else:
+                new_sets += 1
+            s[f"pfh_{lv}"] = f
+        # a design is late under the rule when a latency exceeds the level or
+        # a loss leaves a scenario without output
+        s["late"] = {lv: o["late"][lv] or bool(s["dropped"]) for lv in C4_LEVELS}
+        strict.append(s)
+    # (a) the losses
+    drop = [s for s in strict if s["dropped"]]
+    lats = [Fraction(v) for s in drop for v in s["latency_dropped"].split(";")]
+    p.macro("CaseDroppedDesigns", len(drop))
+    p.macro("CaseDroppedDesignsPct", pct(len(drop) / len(strict)))
+    p.macro("CaseDroppedFeasible", sum(s["feasible"] for s in drop))
+    p.macro("CaseDroppedLosses", len(lats))
+    p.macro("CaseDroppedLatencyMin", num(min(lats), 1))
+    p.macro("CaseDroppedLatencyMax", num(max(lats), 1))
+    for lv in C4_LEVELS:
+        w = WORDS_LEVEL[lv]
+        p.macro(f"CaseDroppedAtMost{w}", sum(x <= int(lv) for x in lats))
+        p.macro(f"CaseDroppedFeasibleAtMost{w}", sum(Fraction(v) <= int(lv) for s in drop
+                                                      if s["feasible"]
+                                                      for v in s["latency_dropped"].split(";")))
+        p.macro(f"CaseStrictChanged{w}", changed[lv])
+    p.macro("CaseDroppedSilent", sum(bool(json.loads(d["silent"])) for d in det.values()))
+    for a in C4_PROTECTION:
+        for b in C4_PROTECTION:
+            p.macro("Case" + camel(a) + camel(b) + "Dropped",
+                    sum(s["avoid"] == a and s["stab"] == b for s in drop))
+    p.macro("CaseStrictRiskRows", len(risk))
+    p.macro("CaseStrictCalibrated", calibrated)
+    p.macro("CaseStrictNewSets", new_sets)
+    p.macro("CaseStrictCheckerRelMax", sci(rel, 1))
+    # (b), (c) the PST-dependent figures under the rule
+    feas = [s for s in strict if s["feasible"]]
+    ref = _c4_family(p, strict, feas, anchors.get("c4", {}).get("binding_in_c4", ""), "Strict")
+    if not (isinstance(ref, dict) and isinstance(ref_existing, dict)):
+        return
+    p.macro("CaseRefInSetDropped", "yes" if ref["dropped"] else "no")
+    # the anchor (the tool's problem, PST 100) is the reference design of the set
+    tool = anchors.get("tool")
+    if tool and abs(float(tool["pfh"]) - ref_existing["pfh_100"]) <= 1e-9 * ref_existing["pfh_100"]:
+        p.macro("CaseRefPfhStrict", sci(ref["pfh_100"]))
+    else:
+        warn("c4: the anchor's PFH differs from the reference design's in the set at PST 100")
+    # the existing macros whose value the rule changes
+    diff = [{"macro": "res" + k[:-6], "existing": p.macros[k[:-6]], "strict": v}
+            for k, v in sorted(p.macros.items())
+            if k.startswith("Case") and k.endswith("Strict") and p.macros.get(k[:-6]) != v]
+    p.macro("CaseStrictDiffers", len(diff))
+    p.data("c4_strict_diff.csv", diff, C4_STRICT_DIFF_FIELDS)
+    # (d) Stab on the cold dual 2-of-2, and the designs that dominate the
+    # reference at PST 50 in the existing reading
+    cold = [s for s in strict if s["stab"] == "dual_cold"]
+    p.macro("CaseStabColdDesigns", len(cold))
+    p.macro("CaseStabColdFeasible", sum(s["feasible"] for s in cold))
+    p.macro("CaseStabColdLatencyMin", num(min(s["latency_max"] for s in cold), 1))
+    p.macro("CaseStabColdLateAll", sum(all(o["late"].values()) for o in out
+                                               if o["stab"] == "dual_cold"))
+    p.macro("CaseStabColdLateAllStrict", sum(all(s["late"].values()) for s in cold))
+    p.macro("CaseStabColdFeasibleLateAllStrict",
+            sum(all(s["late"].values()) for s in cold if s["feasible"]))
+    pairs = [(o, s) for o, s in zip(out, strict)
+             if o["feasible"] and o["cost"] <= ref_existing["cost"]
+             and o["pfh_50"] <= ref_existing["pfh_50"]
+             and (o["cost"], o["pfh_50"]) != (ref_existing["cost"], ref_existing["pfh_50"])]
+    hit = [(o, s) for o, s in pairs if s["dropped"]]
+    p.macro("CaseDominating", len(pairs))
+    p.macro("CaseDominatingDropped", len(hit))
+    p.macro("CaseDominatingChangedStrict",
+            sum(any(s[f"pfh_{lv}"] != o[f"pfh_{lv}"] for lv in C4_LEVELS) for o, s in pairs))
+    for lv in C4_LEVELS:
+        key = f"pfh_{lv}"
+        p.macro(f"CaseDominatingStill{WORDS_LEVEL[lv]}Strict",
+                sum(s["cost"] <= ref["cost"] and s[key] <= ref[key]
+                    and (s["cost"], s[key]) != (ref["cost"], ref[key]) for _, s in pairs))
+    if len(hit) == 1:
+        o, s = hit[0]
+        p.macro("CaseDominatingDroppedLatency", frac(s["latency_dropped"]))
+        p.macro("CaseDominatingDroppedPfhHundred", sci(o["pfh_100"]))
+        p.macro("CaseDominatingDroppedPfhHundredStrict", sci(s["pfh_100"]))
 
 
 C5_ANCHOR = {("cold_default", "iec"): 5.37e-07, ("cold_slow", "iec"): 4.05e-06}  # C2's anchor
@@ -1533,6 +1769,17 @@ def conf_ec2(p: Paper) -> None:
         p.macro("ExecDroppedWcetExceedPct",
                 pct(int(dw["exceed_due"]) / int(dw["measured_runs"]), 1))
         p.macro("ExecDroppedPst", 100)        # SafeSADF/data/case_study/desConst.xml
+    # the case study's exception, over its pairs only: runs whose due gap
+    # exceeds the latency, self-timed (the analysis' model) and time-triggered
+    case = [r for r in fault if r["design"] == EC2_CASE]
+    p.macro("ExecCasePairs", len({pair(r) for r in case}))
+    for tag, src in (("", "self_timed"), ("Tt", "time_triggered")):
+        cs = [r for r in case if r["source"] == src]
+        ex = [r for r in cs if int(r["exceed_due"])]
+        p.macro(f"ExecCase{tag}DueExceedPairs", len({pair(r) for r in ex}))
+        p.macro(f"ExecCase{tag}DueExceedRuns", sum(int(r["exceed_due"]) for r in ex))
+        p.macro(f"ExecCase{tag}DueMeasuredRuns",
+                sum(int(r["measured_runs"]) for r in cs if pair(r) in {pair(x) for x in ex}))
     # the real gap (R1-2), self-timed and time-triggered, without the dropped sink
     for tag, rs in (("Self", st), ("Tt", tt)):
         rs2 = [r for r in rs if pair(r) != EC2_DROPPED]
@@ -1611,6 +1858,18 @@ def setup(p: Paper) -> None:
     gib = grab(r"^MemTotal: \d+ kB \(([\d.]+) GiB\)")
     if gib:
         p.macro("SetupRamGiB", gib)
+    # this repository's commit: the last one of the scripts and results the
+    # outputs come from (generated/ itself is committed after them)
+    head = subprocess.run(["git", "-C", str(paths.ROOT), "log", "-1", "--format=%h",
+                           "--abbrev=7", "--", ".", ":!generated"],
+                          capture_output=True, text=True).stdout.strip()
+    dirty = subprocess.run(["git", "-C", str(paths.ROOT), "status", "--porcelain", "--", ".",
+                            ":!generated"], capture_output=True, text=True).stdout.strip()
+    if head:
+        p.macro("SetupExperimentsCommit", head)
+        if dirty and p.name == "conf":
+            print(f"note: uncommitted changes outside generated/; \\resSetupExperimentsCommit "
+                  f"names {head}: commit, then run make_macros.py again")
     for name, pattern in (("SetupToolCommit", r"^## SafeSADF\ncommit ([0-9a-f]{7})"),
                           ("SetupSafeDseCommit", r"^## SafeDSE\ncommit ([0-9a-f]{7})"),
                           ("SetupSdfThreeCommit", r"^## SDF3.*\n(?:.*\n)*?commit\s+([0-9a-f]{7})")):

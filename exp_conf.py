@@ -149,4 +149,6 @@ EXPERIMENTS = {
                  _lazy("conf_extra", "wcet_sweep")),
     "ec2": ("execution check of the takeover latency (minutes, detached)",
             _lazy("conf_exec", "ec2")),
+    "c4_dropped": ("case study: losses that leave a scenario without output, risk under "
+                   "the rule (minutes, detached)", _lazy("conf_dropped", "c4_dropped")),
 }

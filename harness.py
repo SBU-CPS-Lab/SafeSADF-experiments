@@ -231,13 +231,17 @@ class CheckClient:
                                 env=env, cwd=paths.ROOT)
 
     def check(self, problem: Path, design: Path, evaluation: Path | None,
-              report: Path) -> dict:
+              report: Path, late: Mapping[str, Sequence[str]] | None = None) -> dict:
+        """The verdict on a design; `late` adds units to the checker's late
+        set of an application for the risk figure (`checkworker.py`)."""
         if self.proc is None or self.proc.poll() is not None:
             self.proc = self._start()
         report.parent.mkdir(parents=True, exist_ok=True)
         report.unlink(missing_ok=True)
         req = {"problem": str(problem), "design": str(design), "report": str(report),
                "evaluation": None if evaluation is None else str(evaluation)}
+        if late:
+            req["late"] = {a: sorted(u) for a, u in late.items()}
         assert self.proc.stdin is not None and self.proc.stdout is not None
         self.proc.stdin.write(json.dumps(req) + "\n")
         self.proc.stdin.flush()

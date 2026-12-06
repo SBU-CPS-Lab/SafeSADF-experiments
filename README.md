@@ -28,13 +28,14 @@ seconds, or run any experiment again.
 | `conf_library.py` | C1 (pattern library on small graphs) and C2 (risk figure) |
 | `conf_iec.py`, `iec61508.py` | C3 and the closed forms of IEC 61508-6 it is compared with |
 | `conf_case.py` | C4 (the UAV case study: pattern and mapping alternatives) |
+| `conf_dropped.py` | the case study's losses that leave an application scenario without output, and the risk figure under the rule that counts them as late |
 | `conf_dtmc.py`, `dtmc.py` | C5 and the single discrete-time Markov chain of timing and failures it compares the two-layer risk figure with |
 | `conf_scaling.py` | C6 (cost of the analysis) |
 | `conf_extra.py` | further checks of the conference results: the unprotected chain and the split of the PFH, peak memory, cold against hot over random WCET tables |
 | `conf_exec.py`, `exec_sim.py` | execution check of the takeover latency: designs, tasks and rows; the discrete-event execution of a design's static orders with a lost fault unit, which imports nothing from SafeSADF |
 | `designs.py` | designs built with SafeSADF's composition: layouts, bindings, static orders |
 | `problems.py` | the problem files of the experiments, written at run time to `results/tmp/` |
-| `checkworker.py` | the independent checker in a process of its own, fed one design per line |
+| `checkworker.py` | the independent checker in a process of its own, fed one design per line (optionally with units to count as late in the risk figure) |
 | `derive_sdf3.py` | inputs derived from SDF3's testbench at run time, into `build/` |
 | `make_macros.py` | `results/` to `generated/conf/` and `generated/journal/` |
 | `record_env.py` | `results/env.txt`: machine, versions, commits |
@@ -80,7 +81,10 @@ local changes, and the SDF3 commit.
 ```
 
 Every number of a paper is a macro of `results-macros.tex`; none is typed by
-hand. `make_macros.py` prints a WARNING, and exits with status 1, for every
+hand. `\resSetupExperimentsCommit` names the last commit of this repository that
+changed anything outside `generated/`: the generated files are committed
+after the scripts and results they come from, so running `make_macros.py` at
+that commit, or at the commit of the generated files, reproduces them. `make_macros.py` prints a WARNING, and exits with status 1, for every
 row it leaves out and for every row produced from a tool checkout with local
 changes.
 
@@ -112,12 +116,14 @@ started detached, for example
 | Peak memory of the largest models of C6, each in a process of its own under `/usr/bin/time -v` | `harness.py peak_memory` | `results/conf/peak_memory.csv` | conference | about 10 min (one process) |
 | WCET sweep: cold against hot on two protected actors over eight random WCET tables | `harness.py wcet_sweep` | `results/conf/wcet_sweep.csv` | conference | about 12 min (7 processes) |
 | Execution check: the takeover latency against executions of the static orders with execution times below the WCETs and a fault unit lost at a random instant | `harness.py ec2` | `results/conf/ec2_exec.csv` | conference | about 3 min (7 processes) |
+| Dropped outputs: per C4 design the losses that leave a scenario of `uav` without output, and the risk figure where the rule (such a loss is late at every PST) changes the late units | `harness.py c4_dropped` | `results/conf/c4_dropped.csv`, `c4_dropped_risk.csv` | conference | about 15 min (7 processes) |
 
 C1b reads nothing of C1a; C2 reads C1b's rows (its design set), so it runs
 after C1b. The WCET sweep runs C1b's bindings (the same variant on both
 actors, hot and cold) on other WCET tables. The memory runs reuse C6's row
 function and compare their figures with C6's rows. C4 checks every design before it computes the risk rows, and
-stops if one fails. C5 and C6 measure solve times: run them alone. C6 measures wall-clock times: run it alone on the machine. C6
+stops if one fails. `c4_dropped` reads C4's design rows, so it runs after
+C4; it stops if its two ways of finding the losses disagree on a design. C5 and C6 measure solve times: run them alone. C6 measures wall-clock times: run it alone on the machine. C6
 needs SDF3's source checkout (`SafeSADF/third_party/sdf3/src`), from which
 `derive_sdf3.py` derives the `mp3decoder` inputs into `build/`.
 
@@ -149,6 +155,20 @@ needs SDF3's source checkout (`SafeSADF/third_party/sdf3/src`), from which
   (SafeSADF's `latency_tolerance`, from the reference the evaluation file
   states) on top of 2e-5 for SDF3's digits, and fails a reference that is
   not within the tolerance of the exact period.
+- **Losses that leave a scenario without output** (`c4_dropped`). SafeSADF
+  gives an application with scenarios a takeover latency when some
+  post-fault scenario has an output; in the case study the loss of the card
+  of Log and Shar leaves `lo` without one, and the figure comes from `hi`
+  alone. These losses are found twice, from SafeSADF's health and group
+  models (the test of its latency query) and from a rule on the inputs
+  (Shar, `lo`'s only sink, on a channel card), and the row counts only when
+  both agree. Under the rule of `PARAMETERS.md` (late at every PST) the risk
+  figure is computed with the late units given, by the evaluator's risk
+  chain and by the checker, which checks the design in full and computes
+  its own figure with these units added to its late set
+  (`checkworker.py`); the two must agree within 1E-09 relative, and where
+  C4 already computed a figure for the same late units of the design the
+  new one must equal it.
 - **The single model of C5** (`dtmc.py`) shares no code with SafeSADF's risk
   figure; its scenarios are written here and their max-plus matrices come
   from SafeSADF's exact analysis, whose periods and latencies it reproduces
@@ -192,6 +212,8 @@ needs SDF3's source checkout (`SafeSADF/third_party/sdf3/src`), from which
 | `results/conf/c4_anchor.csv` | C4: the case study's design on SafeSADF's problem and on C4's, against its documented figures |
 | `results/conf/c4_designs.csv` | C4: per pattern and variant of Avoid and Stab and binding (`\|` between cards, io card first) the periods per health mode and per scenario (SDF3 and exact), the latencies, cards, costs, the PFH without a PST, the check verdict and the times |
 | `results/conf/c4_risk.csv` | C4: per design and PST level where its late units change the PST written, the late units, the PFH per application and in total, the checker's PFH and verdict |
+| `results/conf/c4_dropped.csv` | Dropped outputs: per C4 design the units on whose loss some post-fault scenario of an application has an output and another none (from SafeSADF's models and from the rule on the inputs), the scenarios without output, the reported latency of each such loss, the late units of `uav` at every PST level as C4 counts them and under the rule |
+| `results/conf/c4_dropped_risk.csv` | Dropped outputs: per design and PST level where the rule changes the late units, those units, the PFH per application and in total (evaluator), the checker's PFH and verdict |
 | `results/conf/c5_two_layer.csv` | C5: per design and setting SafeSADF's figure (evaluator and checker), the periods and latency |
 | `results/conf/c5_prism.csv` | C5: per design, setting and accelerated point PRISM's probability of `unsafe` against the exact one |
 | `results/conf/c5_dtmc.csv` | C5: per design, setting and step length the single model's F_unsafe(T), F_safe(T), PFH, error bound, states, the gaps between correct outputs it realises, its periods and SafeSADF's latency computed on its scenarios, the second method's figure, the build and solve times |
