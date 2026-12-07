@@ -143,6 +143,9 @@ EXPERIMENTS = {
            _lazy("conf_scaling", "c6")),
     "risk_split": ("unprotected chain and the split of the PFH by source (seconds)",
                  _lazy("conf_extra", "risk_split")),
+    "case_split": ("case study: the PFH of the published and the safest dominating design split "
+                   "by fault unit and application (seconds)",
+                   _lazy("conf_split", "case_split")),
     "peak_memory": ("peak memory of the largest models of C6 (about 10 min, detached)",
                 _lazy("conf_extra", "peak_memory")),
     "wcet_sweep": ("cold against hot over eight random WCET tables (about 10 min, detached)",

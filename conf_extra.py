@@ -21,7 +21,7 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from pathlib import Path
 
 import paths
@@ -66,7 +66,8 @@ def _cold_spec(layout: str) -> dict:
                         topological_base(act, (own_layout if layout == "own" else io_layout)(act)))
 
 
-def split_pfh(problem: Path, analysis, app: str = "chain") -> list[dict]:
+def split_pfh(problem: Path, analysis, app: str = "chain",
+              late: Collection[str] | None = None) -> list[dict]:
     """The PFH of an application split by the state a dangerous failure
     leaves from. A failure out of `nominal` is split further by cause: the
     undetected failure of a unit that drives the output, a detected loss
@@ -75,17 +76,25 @@ def split_pfh(problem: Path, analysis, app: str = "chain") -> list[dict]:
     own rate out of `nominal`; the states other than `nominal` hold the
     second failures. The probabilities come from the chain itself, whose
     transitions into `unsafe` are redirected to one absorbing state per
-    source."""
+    source. With `late` given, the chain is built with exactly those late
+    units instead of those the analysis derived from the process safety
+    time."""
     from safesadf.design import split_node
-    from safesadf.evaluate.risk import (UNSAFE, Chain, ccf_groups, drives_output, unit_rates)
+    from safesadf.evaluate.risk import (UNSAFE, Chain, ccf_groups, drives_output, risk_chain,
+                                        unit_rates)
     from safesadf.patterns.modes import NOMINAL
     p, _ = problem_of(str(problem))
     t = analysis.timing
     health = t.health
-    chain = analysis.risk.applications[app].chain
     params = p.safety.risk
     rates = unit_rates(p, health)
-    late = set(t.late(app))
+    from_analysis = late is None
+    if from_analysis:
+        chain = analysis.risk.applications[app].chain
+        late = set(t.late(app))
+    else:
+        late = set(late)
+        chain = risk_chain(p, health, app, rates, frozenset(late), params)
     mine = {n for n in health.roles if split_node(n)[0] == app}
     nominal = health.mode_firing(NOMINAL, app)
     groups = ccf_groups(p, health)
@@ -115,7 +124,8 @@ def split_pfh(problem: Path, analysis, app: str = "chain") -> list[dict]:
     states = chain.states + tuple(f"{UNSAFE}@{a}" for a in sources)
     dist = Chain(states, split, chain.initial, chain.tests, chain.test_interval).distribution(
         params.mission_time)
-    whole = analysis.risk.applications[app].unsafe
+    whole = (analysis.risk.applications[app].unsafe if from_analysis
+             else chain.distribution(params.mission_time)[UNSAFE])
     got = sum(dist[f"{UNSAFE}@{a}"] for a in sources)
     if abs(got - whole) > 1e-9 * whole:
         raise ValueError(f"{problem}: the parts ({got}) differ from the chain's {whole}")

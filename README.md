@@ -28,6 +28,7 @@ seconds, or run any experiment again.
 | `conf_library.py` | C1 (pattern library on small graphs) and C2 (risk figure) |
 | `conf_iec.py`, `iec61508.py` | C3 and the closed forms of IEC 61508-6 it is compared with |
 | `conf_case.py` | C4 (the UAV case study: pattern and mapping alternatives) |
+| `conf_split.py` | the PFH of two case-study designs (the published one and the safest of its cost) split by fault unit and application |
 | `conf_dropped.py` | the case study's losses that leave an application scenario without output, and the risk figure under the rule that counts them as late |
 | `conf_dtmc.py`, `dtmc.py` | C5 and the single discrete-time Markov chain of timing and failures it compares the two-layer risk figure with |
 | `conf_scaling.py` | C6 (cost of the analysis) |
@@ -111,10 +112,12 @@ started detached, for example
 | C3: risk figure against IEC 61508-6's closed forms | `harness.py c3` | `results/conf/c3_iec.csv` | conference | about 1 min (7 processes) |
 | C4: UAV case study, every pattern and mapping alternative of a binding family, risk at three process safety times | `harness.py c4` | `results/conf/c4_anchor.csv`, `c4_designs.csv`, `c4_risk.csv` | conference | about 2 h (7 processes) |
 | C5: two-layer risk figure against one stochastic model of timing and failures | `harness.py c5` | `results/conf/c5_two_layer.csv`, `c5_prism.csv`, `c5_dtmc.csv` | conference | about 5 min (one process: it measures time) |
-| C6: cost of the analysis against protected actors and fault units | `harness.py c6` | `results/conf/c6_scaling.csv` | conference | about 15 min (one process: it measures time) |
+| C6: cost of the analysis against protected actors and fault units | `harness.py c6` | `results/conf/case_split.csv` | Split: per design and reading the parts of the PFH of each application by source state, cause and fault unit, the late units, the evaluator's and the checker's PFH per application, the check verdict |
+| `results/conf/c6_scaling.csv` | conference | about 15 min (one process: it measures time) |
 | Risk split: the unprotected chain at the reference point of C2, and the PFH of the unprotected chain and of the cold duplex split by the state a dangerous failure leaves from | `harness.py risk_split` | `results/conf/risk_baseline.csv`, `risk_split.csv` | conference | seconds |
 | Peak memory of the largest models of C6, each in a process of its own under `/usr/bin/time -v` | `harness.py peak_memory` | `results/conf/peak_memory.csv` | conference | about 10 min (one process) |
 | WCET sweep: cold against hot on two protected actors over eight random WCET tables | `harness.py wcet_sweep` | `results/conf/wcet_sweep.csv` | conference | about 12 min (7 processes) |
+| Split: the PFH of the published case-study design and of the safest design of its cost by fault unit and application, without a PST and at PST 50 under the rule | `harness.py case_split` | `results/conf/case_split.csv` | conference | seconds |
 | Execution check: the takeover latency against executions of the static orders with execution times below the WCETs and a fault unit lost at a random instant | `harness.py ec2` | `results/conf/ec2_exec.csv` | conference | about 3 min (7 processes) |
 | Dropped outputs: per C4 design the losses that leave a scenario of `uav` without output, and the risk figure where the rule (such a loss is late at every PST) changes the late units | `harness.py c4_dropped` | `results/conf/c4_dropped.csv`, `c4_dropped_risk.csv` | conference | about 15 min (7 processes) |
 
@@ -169,6 +172,13 @@ needs SDF3's source checkout (`SafeSADF/third_party/sdf3/src`), from which
   (`checkworker.py`); the two must agree within 1E-09 relative, and where
   C4 already computed a figure for the same late units of the design the
   new one must equal it.
+- **The split by fault unit** (`case_split`). Each design is analysed and
+  checked once; the chain of every application is built with the late units
+  of the reading, and its parts must add up to the chain's rate out of
+  `nominal` and to the chain's figure. A row counts when the checker passes
+  the design and its figure per application (computed with the same late
+  units added to its late set, without the evaluation file) equals the sum
+  of the parts within 1E-09 relative.
 - **The single model of C5** (`dtmc.py`) shares no code with SafeSADF's risk
   figure; its scenarios are written here and their max-plus matrices come
   from SafeSADF's exact analysis, whose periods and latencies it reproduces

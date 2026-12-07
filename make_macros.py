@@ -22,6 +22,9 @@ A row becomes a number only when it is validated:
   losses (`c4_dropped_risk.csv`) only with the checker's pass, the
   checker's figure equal to the evaluator's, and, where C4 computed a
   figure for the same late units, equal to it (`_c4_strict`);
+- a row of `case_split.csv` (the PFH of two case-study designs by fault unit)
+  when the checker passed the design and its figure per application, given
+  the same late units, equals the sum of the parts;
 - any other row according to its `validated_by` column: `exact` needs
   `sdf3_agrees`, SDF3's figures within its tolerance of the exact analysis.
 
@@ -92,6 +95,7 @@ class Paper:
 
 
 warnings: list[str] = []
+C4_KEEP: dict = {}     # the case study's designs and the dominating ones, for later functions
 
 
 def warn(msg: str) -> None:
@@ -219,7 +223,7 @@ def latency_gate(row: dict, where: str) -> bool:
 # doer/checker).
 LIB_SHORT = {"duplex_standby": "Duplex", "doer_checker_failsafe": "Doer/checker",
              "tmr_two_of_three": "TMR", "recovery_block": "Recovery block",
-             "dual_two_of_two_standby": "Dual 2oo2", "degraded_fallback": "Degraded"}
+             "dual_two_of_two_standby": "Dual 2-of-2", "degraded_fallback": "Degraded"}
 LIB_VARIANT = {"default": "--"}
 LIB_SOURCE = {"duplex_standby": "Arm.\\ 7.3", "doer_checker_failsafe": "Koop., Arm.\\ 7.7",
               "tmr_two_of_three": "Arm.\\ 7.5, IEC", "recovery_block": "Arm.\\ 8.6",
@@ -560,8 +564,60 @@ def conf_c2(p: Paper) -> None:
                  "pfh": _coupled(t[(i, ref)], pst)} for i in lib for pst in psts]
     p.data("c2_pst.csv", pst_rows, ["design", "spare_mode", "pst", "pfh"])
     _c2_reversals(p, t, lib, grids, psts)
+    _c2_details(p, t, items, lib, grids, psts, drows)
     _c2_sweep(p, rows, drows, grids, levels, low)
     _c2_baseline(p, t, ref)
+
+
+def _c2_details(p: Paper, t: dict, items: list, lib: list, grids: list, psts: list,
+                drows: list) -> None:
+    """What the ranked designs are, the reversals without the PST level below
+    every latency, and the range of the layout and binding factors over the
+    grid."""
+    mine = [r for r in drows if r["kind"] == "lib"]
+    default = [r for r in mine if r["spare_mode"] == "default"]
+    slow = [r for r in mine if r["spare_mode"] == "slow"]
+    records = lambda rs: {(r["pattern"], r["variants"]) for r in rs}      # noqa: E731
+    layouts = {r["layout"] for r in mine}
+    p.macro("RiskLibDefault", len(default))
+    p.macro("RiskLibSlow", len(slow))
+    p.macro("RiskLibRecords", len(records(default)))
+    p.macro("RiskLibSlowRecords", len(records(slow)))
+    p.macro("RiskLibLayouts", len(layouts))
+    if len(default) + len(slow) != len(lib) or len(records(default)) * len(layouts) != len(default) \
+            or len(records(slow)) * len(layouts) != len(slow) \
+            or not records(slow) <= records(default):
+        warn("c2_designs.csv: the library designs are not records x layouts in the default "
+             "spare mode plus records with spares x layouts in the slow mode")
+    # without the level below every latency (psts[0])
+    c = _c2_counts(t, lib, grids, psts[1:])
+    tot = c["tot"]
+    p.macro("RiskNoLowPstLevels", len(psts) - 1)
+    p.macro("RiskNoLowCases", c["cases"])
+    p.macro("RiskNoLowPairsTotal", c["pairs"])
+    p.macro("RiskNoLowPairsDiscordant", tot["disc"])
+    p.macro("RiskNoLowPairsDiscordantPct", pct(tot["disc"] / c["pairs"], 2))
+    p.macro("RiskNoLowPairsConcordant", tot["conc"])
+    p.macro("RiskNoLowCasesWithReversal", c["cases_disc"])
+    # the range of the largest layout and binding factors over the grid
+    lay, bnd = {}, {}
+    for g in grids:
+        groups: dict = {}
+        for item in items:
+            kind, pattern, var, _ = item[0].split(":", 3)
+            groups.setdefault((kind, pattern, var, item[1]), []).append(t[(item, g)]["none"])
+        lay[g] = max(max(v) / min(v) for k, v in groups.items() if k[0] == "lib")
+        bnd[g] = max(max(v) / min(v) for k, v in groups.items() if k[0] == "pair")
+    ref = ("0.9", "0.02", "5e-06")
+    if num(lay[ref], 2) != p.macros["RiskLayoutRatioMax"] \
+            or num(bnd[ref], 2) != p.macros["RiskBindingRatioMax"]:
+        warn("c2: the factors at the reference point differ from the existing macros")
+    p.macro("RiskRatioGridPoints", len(grids))
+    p.macro("RiskLayoutRatioGridMin", num(min(lay.values()), 2))
+    p.macro("RiskLayoutRatioGridMax", num(max(lay.values()), 2))
+    p.macro("RiskBindingRatioGridMin", num(min(bnd.values()), 2))
+    p.macro("RiskBindingRatioGridMax", num(max(bnd.values()), 2))
+
 
 
 TIE_REL = 1e-9          # the checker's relative tolerance on the risk figure
@@ -573,11 +629,10 @@ def short(x: float) -> str:
                   f"{float(x):g}")
 
 
-def _c2_reversals(p: Paper, t: dict, lib: list, grids: list, psts: list) -> None:
-    """Strict reversals between the uncoupled and the coupled ranking of
-    the library (pairs of designs; a tie is a relative difference of at
-    most TIE_REL), over every grid point and PST level. Kendall's tau-b
-    with the same ties is recomputed from the counts."""
+def _c2_counts(t: dict, lib: list, grids: list, psts: list) -> dict:
+    """Pairs of the library's designs, over every grid point and PST level
+    given, by their order in the uncoupled and in the coupled ranking (a tie
+    is a relative difference of at most TIE_REL)."""
     import numpy as np
     n = len(lib)
     iu = np.triu_indices(n, 1)
@@ -608,9 +663,21 @@ def _c2_reversals(p: Paper, t: dict, lib: list, grids: list, psts: list) -> None
             n0 = len(du)
             den = ((n0 - tu.sum()) * (n0 - tc.sum())) ** 0.5
             tau_tol.append((conc - disc) / den if den else float("nan"))
-    pairs = cases * len(iu[0])
+    return {"tot": tot, "cases": cases, "cases_disc": cases_disc, "max_disc": max_disc,
+            "tau_tol": tau_tol, "pairs": cases * len(iu[0]), "per_case": len(iu[0])}
+
+
+def _c2_reversals(p: Paper, t: dict, lib: list, grids: list, psts: list) -> None:
+    """Strict reversals between the uncoupled and the coupled ranking of
+    the library (pairs of designs; a tie is a relative difference of at
+    most TIE_REL), over every grid point and PST level. Kendall's tau-b
+    with the same ties is recomputed from the counts."""
+    n = len(lib)
+    c = _c2_counts(t, lib, grids, psts)
+    tot, cases, cases_disc, max_disc = c["tot"], c["cases"], c["cases_disc"], c["max_disc"]
+    tau_tol, pairs = c["tau_tol"], c["pairs"]
     p.macro("RiskRankedDesigns", n)
-    p.macro("RiskPairsPerCase", len(iu[0]))
+    p.macro("RiskPairsPerCase", c["per_case"])
     p.macro("RiskReversalCases", cases)
     p.macro("RiskPairsTotal", pairs)
     p.macro("RiskPairsDiscordant", tot["disc"])
@@ -731,6 +798,7 @@ def _c2_baseline(p: Paper, t: dict, ref: tuple) -> None:
             p.macro(f"RiskPart{tag}{camel(k)}Pct", pct(kinds.get(k, 0.0) / total, 1))
 
 
+IEC_SMALL = 0.01       # lambda_D T1 up to which the first-order closed forms are expected to hold
 C3_TOOL = {"1oo2": (0.0038, 0.178), "2oo3": (0.0096, 0.290)}   # SafeSADF/docs/design.md
 
 
@@ -754,19 +822,19 @@ def conf_c3(p: Paper) -> None:
         if not one or not ten:
             warn(f"c3_iec.csv: rows of {arch} missing")
             continue
-        rare = max(abs(float(r["rel_dev"])) for r in one if float(r["lambda_t1"]) <= 0.01)
+        rare = max(abs(float(r["rel_dev"])) for r in one if float(r["lambda_t1"]) <= IEC_SMALL)
         excess = max(float(r["rel_dev"]) for r in one)
         corner = [float(r["rel_dev"]) for r in one
                   if float(r["lambda_d"]) == 2.5e-5 and float(r["t1"]) == 8760.0]
         below = -min(corner)
-        rare10 = max(abs(float(r["rel_dev"])) for r in ten if float(r["lambda_t1"]) <= 0.01)
+        rare10 = max(abs(float(r["rel_dev"])) for r in ten if float(r["lambda_t1"]) <= IEC_SMALL)
         excess10 = max(float(r["rel_dev"]) for r in ten)
         tr, tb = C3_TOOL[arch]
         if abs(rare - tr) > 5e-4 or abs(below - tb) > 5e-3 or excess > 1e-6:
             warn(f"c3_iec.csv {arch}: deviations {rare:.4f}, {below:.3f}, excess {excess:.2e} "
                  f"differ from SafeSADF's documented {tr}, {tb}, at most 1e-6")
         p.macro(f"{name}RarePct", pct(rare, 2))
-        p.macro(f"{name}RareCount", sum(float(r["lambda_t1"]) <= 0.01 for r in one))
+        p.macro(f"{name}RareCount", sum(float(r["lambda_t1"]) <= IEC_SMALL for r in one))
         p.macro(f"{name}MaxExcess", sci(max(excess, 0.0)) if excess > 0 else "0")
         p.macro(f"{name}MaxRelBelowZero", sci(-excess))
         p.macro(f"{name}CornerBelowPct", pct(below))
@@ -1345,6 +1413,7 @@ def _c4_reference(p: Paper, out: list, feas: list, ref: object, pairs: list,
     if not sfx:
         p.data("c4_dominating.csv", rows, C4_DOMINATING_FIELDS)
     else:
+        C4_KEEP["dominating"] = dom_rows
         p.data("c4_dominating_strict.csv", rows,
                C4_DOMINATING_FIELDS + ["dropped", "latency_dropped"])
 
@@ -1490,6 +1559,7 @@ def _c4_strict(p: Paper, good: list, out: list, ref_existing: dict | None,
     ref = _c4_family(p, strict, feas, anchors.get("c4", {}).get("binding_in_c4", ""), "Strict")
     if not (isinstance(ref, dict) and isinstance(ref_existing, dict)):
         return
+    C4_KEEP.update(existing=out, strict=strict, ref=ref, ref_existing=ref_existing)
     p.macro("CaseRefInSetDropped", "yes" if ref["dropped"] else "no")
     # the anchor (the tool's problem, PST 100) is the reference design of the set
     tool = anchors.get("tool")
@@ -1879,6 +1949,346 @@ def setup(p: Paper) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Further counts and breakdowns from existing rows
+# ---------------------------------------------------------------------------
+CARD_WORDS = {0: "Io", 1: "CardOne", 2: "CardTwo", 3: "CardThree", 4: "CardFour", 5: "CardFive"}
+STAB_PROTECTION = ("tmr", "dual_hot", "dual_cold")
+
+
+def _share(a: int, b: int) -> str:
+    return pct(a / b) if b else "0"
+
+
+def _placement(p: Paper) -> None:
+    """Where Log and Shar and where Video are placed: the published design,
+    the designs that dominate it, the designs of its cost, and the designs
+    with Log and Shar on the I/O card; what the I/O card holds."""
+    k = C4_KEEP
+    if not k:
+        return
+    strict, ref, dom = k["strict"], k["ref"], k.get("dominating")
+    if not isinstance(ref, dict) or dom is None:
+        return
+    p.macro("CaseRefInSetLogShar", ref["log_shar"])
+    p.macro("CaseRefInSetVideo", ref["video"])
+    if len(dom) != int(p.macros["CaseDominating"]):
+        warn("c4: the dominating designs of the strict file are not those counted by "
+             "CaseDominating")
+    for what, key in (("LogShar", "log_shar"), ("Video", "video")):
+        for where in ("io", "channel"):
+            p.macro(f"CaseDominating{what}{camel(where)}", sum(d[key] == where for d in dom))
+        p.macro(f"CaseDominatingSafest{what}", dom[0][key])
+    p.macro("CaseDominatingSafestPfhFifty", sci(dom[0]["pfh_50"]))
+    same = [s for s in strict if s["cost"] == ref["cost"]]
+    p.macro("CaseRefCostDesigns", len(same))
+    p.macro("CaseRefCostFeasible", sum(s["feasible"] for s in same))
+    for a in ("io", "channel"):
+        for b in ("io", "channel"):
+            p.macro(f"CaseRefCostLogShar{camel(a)}Video{camel(b)}",
+                    sum(s["log_shar"] == a and s["video"] == b for s in same))
+    # the designs with Log and Shar on the I/O card, under the rule
+    io = [s for s in strict if s["log_shar"] == "io"]
+    if any(s["dropped"] for s in io):
+        warn("c4: a design with Log and Shar on the I/O card has a dropped-output loss")
+    classes = [("", io)] + [(f"Stab{camel(x)}", [s for s in io if s["stab"] == x])
+                            for x in STAB_PROTECTION]
+    for tag, g in classes:
+        name = "CaseLogSharIo" + tag
+        feas = [s for s in g if s["feasible"]]
+        p.macro(name + "Designs", len(g))
+        p.macro(name + "Feasible", len(feas))
+        if not tag:
+            p.macro(name + "DesignsPct", pct(len(g) / len(strict)))
+        for lv in C4_LEVELS:
+            w = WORDS_LEVEL[lv]
+            nl, nf = sum(s["late"][lv] for s in g), sum(s["late"][lv] for s in feas)
+            p.macro(f"{name}Late{w}", nl)
+            p.macro(f"{name}Late{w}Pct", _share(nl, len(g)))
+            p.macro(f"{name}FeasibleLate{w}", nf)
+            p.macro(f"{name}FeasibleLate{w}Pct", _share(nf, len(feas)))
+    # what the I/O card (card 0 of every binding) holds
+    contents, names = {}, set()
+    for s in strict:
+        kinds = {"Avoid": "tmr" if s["avoid"] == "tmr" else "dual",
+                 "Stab": "tmr" if s["stab"] == "tmr" else "dual"}
+        fixed = {"uav.Nav": "Nav", conf_case.monitor("Avoid", kinds["Avoid"]): "AvoidMonitor",
+                 conf_case.monitor("Stab", kinds["Stab"]): "StabMonitor",
+                 "uav.Log": "Log", "uav.Shar": "Shar", "video.Video": "Video"}
+        card = conf_case.parse_base(s["binding"])[0]
+        tags = frozenset(fixed.get(n, "other:" + n) for n in card)
+        names.add(frozenset(card))
+        contents[tags] = contents.get(tags, 0) + 1
+        if ("Log" in tags) != (s["log_shar"] == "io") or ("Video" in tags) != (s["video"] == "io"):
+            warn(f"c4: the placement columns disagree with the binding {s['binding']}")
+    fixed3 = frozenset({"Nav", "AvoidMonitor", "StabMonitor"})
+    p.macro("CaseIoCardClasses", len(contents))
+    p.macro("CaseIoCardNodeSets", len(names))
+    p.macro("CaseIoCardFixedIn", sum(n for c, n in contents.items() if fixed3 <= c))
+    p.macro("CaseIoCardOnlyFixed", contents.get(fixed3, 0))
+    p.macro("CaseIoCardOtherNodes", sum(n for c, n in contents.items()
+                                        if any(x.startswith("other:") for x in c)))
+    p.macro("CaseIoCardWithLogShar", sum(n for c, n in contents.items() if "Log" in c))
+    p.macro("CaseIoCardWithVideo", sum(n for c, n in contents.items() if "Video" in c))
+
+
+def _c1b_funnel(p: Paper) -> None:
+    """From the bindings to those on which cold and hot are both designs:
+    per pattern, the hot pair (hot on both actors), the cold pair and the
+    reasons for the others; cold and hot with the same nominal period."""
+    rows = read(paths.CONF_RESULTS / "c1b_pairs.csv")
+    if not rows:
+        return
+    reasons = {r["status"] for r in rows if r["status"] != "design"}
+    p.macro("PairNoDesignReasons", len(reasons))
+    if len(reasons) == 1:
+        p.macro("PairNoDesignReason", reasons.copy().pop().split(":", 1)[1].replace("_", " "))
+    for pattern in sorted({r["pattern"] for r in rows}):
+        name = "Pair" + camel(pattern)
+        by: dict = {}
+        for r in rows:
+            if r["pattern"] == pattern and r["variant_p1"] == r["variant_p2"] \
+                    and r["variant_p1"] in ("hot", "cold"):
+                by.setdefault(r["binding"], {})[r["variant_p1"]] = r
+        ok = lambda r: r["status"] == "design" and validated(                 # noqa: E731
+            r, f"c1b_pairs.csv {pattern} {r['variant_p1']} {r['binding']}")
+        hot = {b for b, d in by.items() if ok(d["hot"])}
+        cold = {b for b, d in by.items() if ok(d["cold"])}
+        both = hot & cold
+        only = hot - cold
+        owner = {b for b in only if by[b]["hot"]["spare_shares_owner"] == "True"}
+        other = {b for b in only - owner if by[b]["hot"]["spare_shares_other"] == "True"}
+        none = only - owner - other
+        p.macro(f"{name}HotPairDesigns", len(hot))
+        p.macro(f"{name}ColdPairDesigns", len(cold))
+        p.macro(f"{name}BothPairDesigns", len(both))
+        p.macro(f"{name}HotPairOnly", len(only))
+        p.macro(f"{name}HotOnlyOwnerCard", len(owner))
+        p.macro(f"{name}HotOnlyOtherCard", len(other))
+        p.macro(f"{name}HotOnlyNoSharing", len(none))
+        if len(by) != int(p.macros[f"{name}Bindings"]) or len(hot) + len(cold - hot) \
+                + len(set(by) - hot - cold) != len(by) or len(both) != int(
+                    p.macros[f"{name}ColdHotBindings"]):
+            warn(f"c1b_pairs.csv {pattern}: the funnel does not add up to the bindings")
+        same = sum(Fraction(by[b]["hot"]["nominal_period_exact"])
+                   == Fraction(by[b]["cold"]["nominal_period_exact"]) for b in both)
+        faster = sum(Fraction(by[b]["cold"]["nominal_period_exact"])
+                     < Fraction(by[b]["hot"]["nominal_period_exact"]) for b in both)
+        slower = sum(Fraction(by[b]["cold"]["nominal_period_exact"])
+                     > Fraction(by[b]["hot"]["nominal_period_exact"]) for b in both)
+        if (faster, slower) != (int(p.macros[f"{name}ColdFaster"]),
+                                int(p.macros[f"{name}ColdSlower"])) or same + faster + slower \
+                != len(both):
+            warn(f"c1b_pairs.csv {pattern}: the nominal periods of cold and hot do not add up")
+        p.macro(f"{name}ColdSameNominal", same)
+        p.macro(f"{name}ColdSameNominalPct", pct(same / len(both)) if both else "0")
+
+
+IEC_FIGURE_INTERVALS = 1      # the rows over this many proof-test intervals are drawn (Fig. 5)
+
+
+def _iec_axes(p: Paper) -> None:
+    """The values of the C3 grid, the number of intervals of the figure and
+    the bound on lambda_D T1 of the points called small."""
+    rows = [r for r in read(paths.CONF_RESULTS / "c3_iec.csv") if validated(r, "c3_iec.csv")]
+    if not rows:
+        return
+    axes = {"LambdaD": ("lambda_d", lambda x: sci(float(x), 1)),
+            "Dc": ("dc", lambda x: f"{float(x):g}"), "Beta": ("beta", lambda x: f"{float(x):g}"),
+            "ProofTest": ("t1", lambda x: f"{float(x):.0f}")}
+    n = 1
+    for name, (col, fmt) in axes.items():
+        vals = sorted({r[col] for r in rows}, key=float)
+        p.macro(f"Iec{name}Count", len(vals))
+        p.macro(f"Iec{name}List", ";".join(fmt(v) for v in vals))
+        n *= len(vals)
+    if n != int(p.macros["IecPoints"]):
+        warn("c3_iec.csv: the axes do not multiply to the number of points")
+    intervals = sorted({int(r["intervals"]) for r in rows})
+    if IEC_FIGURE_INTERVALS not in intervals:
+        warn("c3_iec.csv: no rows with the number of intervals of the figure")
+    p.macro("IecIntervalsFigure", IEC_FIGURE_INTERVALS)
+    p.macro("IecIntervalsOther", ";".join(str(x) for x in intervals
+                                          if x != IEC_FIGURE_INTERVALS))
+    p.macro("IecSmallBound", short(IEC_SMALL))
+    small = {a: sum(float(r["lambda_t1"]) <= IEC_SMALL for r in rows
+                    if r["arch"] == a and r["intervals"] == str(IEC_FIGURE_INTERVALS))
+             for a in ("1oo2", "2oo3")}
+    if set(small.values()) != {int(p.macros["IecOneOoTwoRareCount"])}:
+        warn("c3_iec.csv: the small points differ from the existing counts")
+    p.macro("IecSmallOfPointsPct", pct(small["1oo2"] / int(p.macros["IecPoints"])))
+
+
+def _exec_details(p: Paper) -> None:
+    """What the largest ratios of the execution check are, the same with
+    the dropped sink, the excess of fixed-instant sources at the WCETs, the
+    designs that are not of the library and the cases in which a firing
+    changed by the takeover started before the loss was known."""
+    import conf_exec
+    rows = read(paths.CONF_RESULTS / "ec2_exec.csv")
+    if not rows or not all(ec2_validated(r, f"ec2_exec.csv {r['design']} {r['app']} {r['unit']}")
+                           for r in rows):
+        return
+    F = Fraction
+    pair = lambda r: (r["design"], r["app"], r["unit"])                       # noqa: E731
+    fault = [r for r in rows if r["unit"] != "none"]
+    ratio = lambda r: F(r["gap_real_max"]) / F(r["L_exact"])                  # noqa: E731
+    cases = (("ExecSelfRealRatioMaxCase", "self_timed", EC2_CASE),
+             ("ExecTtRealRatioMax", "time_triggered", None))
+    for name, src, design in cases:
+        mine = [r for r in fault if r["source"] == src and pair(r) != EC2_DROPPED
+                and (design is None or r["design"] == design)]
+        top = max(mine, key=ratio)
+        if num(ratio(top), 2) != p.macros[name]:
+            warn(f"ec2_exec.csv: {name} differs from the row found")
+        p.macro(name + "App", top["app"])
+        p.macro(name + "Unit", top["unit"])
+        p.macro(name + "Regime", top["regime"].replace("_", "-"))
+        p.macro(name + "Fraction", top["fraction"])
+        p.macro(name + "Gap", frac(top["gap_real_max"]))
+        p.macro(name + "L", frac(top["L_exact"]))
+        p.macro(name + "InCase", "yes" if top["design"] == EC2_CASE else "no")
+        withd = max(ratio(r) for r in fault if r["source"] == src
+                    and (design is None or r["design"] == design))
+        p.macro(name + "WithDropped", num(withd, 2))
+    # the due schedule's excess for fixed-instant sources at the WCETs
+    wc = [r for r in fault if r["source"] == "time_triggered" and r["regime"] == "wcet"]
+    over = [r for r in wc if pair(r) != EC2_DROPPED and F(r["gap_due_max"]) > F(r["L_exact"])]
+    if len({pair(r) for r in over}) != int(p.macros["ExecTtDueExceedPairs"]):
+        warn("ec2_exec.csv: the pairs above the latency at the WCETs differ from the existing count")
+    rr = [F(r["gap_due_max"]) / F(r["L_exact"]) for r in over]
+    p.macro("ExecTtWcetExcessPairs", len(over))
+    p.macro("ExecTtWcetExcessRatioMax", num(max(rr), 2))
+    p.macro("ExecTtWcetExcessRatioMin", num(min(rr), 2))
+    p.macro("ExecTtWcetExcessMax", frac(max(F(r["gap_due_max"]) - F(r["L_exact"]) for r in over)))
+    (dr,) = [r for r in wc if pair(r) == EC2_DROPPED]
+    p.macro("ExecTtWcetExcessDroppedRatio", num(F(dr["gap_due_max"]) / F(dr["L_exact"]), 2))
+    # the designs of the check
+    designs = sorted({r["design"] for r in rows})
+    risk = [d for d in conf_exec.RISK_DESIGNS if d in designs]
+    lib = [d for d in designs if d.startswith("lib_")]
+    p.macro("ExecDesignsRisk", len(risk))
+    p.macro("ExecDesignsLibrary", len(lib))
+    p.macro("ExecDesignsCase", sum(d == EC2_CASE for d in designs))
+    if len(risk) + len(lib) + 1 != len(designs):
+        warn("ec2_exec.csv: designs that are neither risk, library nor the case study's")
+    for word, d in zip(("One", "Two", "Three"), risk):
+        variant, spare = conf_exec.RISK_DESIGNS[d]
+        p.macro(f"ExecRiskDesign{word}", f"{variant} duplex" + (
+            f", {spare} spare" if spare != "default" else ""))
+    # firings changed by the takeover that start before the loss is known
+    neg = [r for r in fault if int(r["slack_negative"] or 0) > 0]
+    out = []
+    for tag, src in (("Self", "self_timed"), ("Tt", "time_triggered")):
+        groups: dict = {}
+        for r in neg:
+            if r["source"] == src:
+                groups.setdefault(pair(r), []).append(r)
+        for k, rs in sorted(groups.items()):
+            L = F(rs[0]["L_exact"])
+            due = max(F(r["gap_due_max"]) for r in rs)
+            real = max(F(r["gap_real_max"]) for r in rs)
+            out.append({"design": k[0], "app": k[1], "unit": k[2], "source": src,
+                        "rows": len(rs), "runs_negative": sum(int(r["slack_negative"])
+                                                              for r in rs),
+                        "runs": sum(int(r["measured_runs"]) for r in rs),
+                        "slack_min": float(min(F(r["slack_min"]) for r in rs)),
+                        "latency": float(L), "gap_due_max": float(due),
+                        "gap_real_max": float(real), "due_ratio": float(due / L),
+                        "real_ratio": float(real / L), "dropped": pair(rs[0]) == EC2_DROPPED})
+        mine = [o for o in out if o["source"] == src]
+        main = [o for o in mine if not o["dropped"]]
+        p.macro(f"ExecSlack{tag}Pairs", len(mine))
+        p.macro(f"ExecSlack{tag}DueRatioMax", num(max(o["due_ratio"] for o in main), 2))
+        p.macro(f"ExecSlack{tag}RealRatioMax", num(max(o["real_ratio"] for o in main), 2))
+        p.macro(f"ExecSlack{tag}DueAboveL", sum(o["due_ratio"] > 1 for o in main))
+        p.macro(f"ExecSlack{tag}DroppedPairs", sum(o["dropped"] for o in mine))
+    if len({(o["design"], o["app"], o["unit"]) for o in out}) != int(
+            p.macros["ExecSlackNegativePairs"]):
+        warn("ec2_exec.csv: the pairs with a negative slack differ from the existing count")
+    p.data("c2_exec_slack.csv", out, list(out[0]))
+
+
+CASE_ROLES = {"published": "Published", "safest_dominating": "Safest"}
+CASE_READINGS = {"none": "None", "pst50": "PstFifty"}
+CASE_SPLIT_FIELDS = ["design", "reading", "app", "unit", "nodes", "order", "source", "kind",
+                     "rate", "pfh_part"]
+
+
+def _case_split(p: Paper) -> None:
+    """The PFH of two designs by fault unit and application (conf_split.py)."""
+    rows = read(paths.CONF_RESULTS / "case_split.csv")
+    k = C4_KEEP
+    if not rows or not k.get("dominating"):
+        return
+    ref, dom = k["ref"], k["dominating"]
+    expect = {("published", "none"): ref["pfh_none"], ("published", "pst50"): ref["pfh_50"],
+              ("safest_dominating", "none"): dom[0]["pfh_none"],
+              ("safest_dominating", "pst50"): dom[0]["pfh_50"]}
+    if {(r["design_role"], r["reading"]) for r in rows} != set(expect):
+        warn("case_split.csv: rows missing")
+        return
+    if conf_case.parse_base(dom[0]["binding"].replace(";", ",")) != conf_case.parse_base(
+            next(r["binding"] for r in rows if r["design_role"] == "safest_dominating")):
+        warn("case_split.csv: the safest dominating design is not that of the strict file")
+    data = []
+    for r in rows:
+        where = f"case_split.csv {r['design_role']} {r['reading']}"
+        if not validated(r, where):
+            return
+        if r["validated_by"] != "sum_equals_checker":
+            warn(f"{where}: the parts do not add up to the checker's figure; left out")
+            return
+        if abs(float(r["pfh"]) - expect[(r["design_role"], r["reading"])]) > \
+                1e-9 * float(r["pfh"]):
+            warn(f"{where}: the PFH differs from the case-study figure of the same design")
+        role, reading = CASE_ROLES[r["design_role"]], CASE_READINGS[r["reading"]]
+        base = conf_case.parse_base(r["binding"])
+        apps = json.loads(r["pfh_apps"])
+        parts = json.loads(r["parts"])
+        late = json.loads(r["late"])
+        io_total = 0.0
+        for app, rs in parts.items():
+            per: dict[str, float] = {}
+            for x in rs:
+                u = x["attributed"]
+                key = "Ccf" if "+" in u else CARD_WORDS[int(u[1:])]
+                per[key] = per.get(key, 0.0) + x["pfh_part"]
+                data.append({"design": r["design_role"], "reading": r["reading"], "app": app,
+                             "unit": u, "nodes": ";".join(base[int(u[1:])]) if "+" not in u
+                             else "", "order": x["order"], "source": x["source"],
+                             "kind": x["kind"], "rate": x["rate"], "pfh_part": x["pfh_part"]})
+            name = f"CaseSplit{role}{reading}{camel(app)}"
+            if abs(sum(per.values()) - apps[app]) > 1e-9 * apps[app]:
+                warn(f"{where}: the units of {app} do not add up")
+            for slot in range(int(r["cards"])):
+                p.macro(name + CARD_WORDS[slot], sci(per.get(CARD_WORDS[slot], 0.0)) if
+                        per.get(CARD_WORDS[slot], 0.0) else "0")
+            p.macro(name + "Ccf", sci(per["Ccf"]) if per.get("Ccf") else "0")
+            p.macro(name + "Total", sci(apps[app]))
+            io_total += per.get("Io", 0.0)
+        p.macro(f"CaseSplit{role}{reading}Total", sci(float(r["pfh"])))
+        p.macro(f"CaseSplit{role}{reading}IoPct", pct(io_total / float(r["pfh"])))
+        if reading == "None":
+            slot = {n: s for s, order in base.items() for n in order}
+            p.macro(f"CaseSplit{role}Cards", r["cards"])
+            p.macro(f"CaseSplit{role}LogSharCard", slot["uav.Shar"])
+            p.macro(f"CaseSplit{role}VideoCard", slot["video.Video"])
+        else:
+            p.macro(f"CaseSplit{role}LateUnits", len(late))
+            if late:
+                p.macro(f"CaseSplit{role}LateCard", ";".join(u[1:] for u in late))
+    p.data("case_split.csv", data, CASE_SPLIT_FIELDS)
+
+
+def conf_details(p: Paper) -> None:
+    _placement(p)
+    _c1b_funnel(p)
+    _iec_axes(p)
+    _exec_details(p)
+    _case_split(p)
+
+
+# ---------------------------------------------------------------------------
 def main() -> int:
     conf = Paper("conf", paths.CONF_OUT)
     journal = Paper("journal", paths.JOURNAL_OUT)
@@ -1897,6 +2307,7 @@ def main() -> int:
     conf_cost(conf)
     conf_wcet(conf)
     conf_checker_tests(conf)
+    conf_details(conf)
     for paper in (conf, journal):
         paper.write()
     if warnings:
