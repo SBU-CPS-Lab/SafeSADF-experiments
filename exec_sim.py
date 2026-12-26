@@ -1,4 +1,4 @@
-"""Execution check of the takeover latency (EC2): a discrete-event execution
+"""Execution check of the takeover latency: a discrete-event execution
 of the static orders of a design, with a fault unit lost at a random instant.
 
 SafeSADF's takeover latency `L_u` (SafeSADF/docs/design.md, Takeover latency)

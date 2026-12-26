@@ -1,4 +1,4 @@
-"""EC2: execution check of the takeover latency.
+"""Execution check of the takeover latency.
 
 Designs (each analysed with SDF3 and checked by the independent checker at
 the pinned tool commit, files in runs/conf/ec2/<design>/):
@@ -127,7 +127,7 @@ def prepare(design: str) -> dict:
     v, t = res["verdict"], res["analysis"].timing
     late = {app: sorted(t.late(app)) for app in {x.application for x in t.latencies}}
     failed = v.get("failed", []) + ([v["error"]] if "error" in v else [])
-    # ruling R17: a design that misses its process safety time fails exactly
+    # rule: a design that misses its process safety time fails exactly
     # the `latency` records of its late units; anything else stops here
     pat = re.compile(r"latency (\S+) on loss of (\S+): the takeover latency \S+ exceeds "
                      r"the process safety time \S+")
@@ -192,7 +192,7 @@ def run_task(task) -> dict:
 
 
 def ec2() -> int:
-    """EC2: every design, application and unit, both source models, all
+    """Execution check of every design, application and unit, both source models, all
     regimes."""
     independent()
     designs = {d: prepare(d) for d in design_ids()}

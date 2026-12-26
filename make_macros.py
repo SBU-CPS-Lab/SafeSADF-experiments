@@ -14,7 +14,7 @@ A row becomes a number only when it is validated:
   else (`latency_gate`);
 - a C1b binding that is no design (`no_design:spare_never_fires`) is
   counted, not gated;
-- an EC2 row (execution check) only with its design checked as above and
+- an execution-check row only with its design checked as above and
   the simulator's cross-checks passed (`ec2_validated`);
 - a row of `c4_dropped.csv` (the case study's losses that leave a scenario
   without output) when SafeSADF's models and a rule on the inputs find the
@@ -1719,8 +1719,8 @@ def conf_c5(p: Paper) -> None:
 
 
 def ec2_validated(row: dict, where: str) -> bool:
-    """An EC2 row counts when its design passed the checker (or missed its
-    PST exactly as R17 allows), the simulated period of every mode equals the
+    """An execution-check row counts when its design passed the checker (or missed its
+    PST exactly as the checker expects), the simulated period of every mode equals the
     checker's exact one, the simulated lost or kept output equals the
     checker's, the simulated nominal lateness of the self-timed model (the
     due schedule) equals the checker's, and no output before the fault came
@@ -1745,7 +1745,7 @@ def ec2_validated(row: dict, where: str) -> bool:
     return True
 
 
-# EC2 expectations: at the WCETs, self-timed, every run of every library and
+# Execution-check expectations: at the WCETs, self-timed, every run of every library and
 # data/risk design meets its latency exactly (the analysis is tight there)
 EC2_CASE = "case_reference"
 EC2_DROPPED = ("case_reference", "uav", "f2")   # Log and Shar dropped: lo has no output
