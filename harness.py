@@ -19,6 +19,12 @@ a closed-form grid) say in `validated_by` what they were checked against.
     python3 harness.py --list
     python3 harness.py s0
     nohup python3 harness.py c1 > results/logs/c1.log 2>&1 &     # longer runs
+
+Stopping. `--until 07:30` starts no run after that time. `kill <pid>` (SIGTERM)
+lets the current run finish, writes its row and stops; a second `kill` stops at
+once, with every process below this one. The same command continues later: only
+a run that was stopped before its end is repeated, from its start. `kill -9`
+leaves the processes of a search running.
 """
 from __future__ import annotations
 
@@ -26,11 +32,12 @@ import argparse
 import csv
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 from pathlib import Path
 
@@ -99,6 +106,60 @@ def _cell(v: object) -> str:
     return str(v)
 
 
+# ---------------------------------------------------------------------------
+# Stopping
+# ---------------------------------------------------------------------------
+_ASKED = False                          # by the first SIGTERM
+_UNTIL: datetime | None = None          # local time
+
+
+def stopping() -> bool:
+    """Whether no further run may start."""
+    return _ASKED or (_UNTIL is not None and datetime.now() >= _UNTIL)
+
+
+def next_time(text: str, now: datetime | None = None) -> datetime:
+    """The next local time HH:MM."""
+    now = now or datetime.now()
+    t = datetime.strptime(text, "%H:%M")
+    at = now.replace(hour=t.hour, minute=t.minute, second=0, microsecond=0)
+    return at if at > now else at + timedelta(days=1)
+
+
+def _descendants(pid: int) -> list[int]:
+    """Processes below `pid`, from /proc."""
+    children: dict[int, list[int]] = {}
+    for p in Path("/proc").iterdir():
+        if p.name.isdigit():
+            try:
+                parent = int((p / "stat").read_text().rsplit(")", 1)[1].split()[1])
+            except (OSError, IndexError):
+                continue                            # it has just ended
+            children.setdefault(parent, []).append(int(p.name))
+    found, todo = [], [pid]
+    while todo:
+        below = children.get(todo.pop(), [])
+        found += below
+        todo += below
+    return found
+
+
+def _on_term(signum: int, frame: object) -> None:
+    global _ASKED
+    if not _ASKED:
+        _ASKED = True
+        print("stop requested: the current run finishes first; "
+              "a second signal stops at once", flush=True)
+        return
+    for pid in _descendants(os.getpid()):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    os.write(1, b"stopped at once: the current run has no row\n")
+    os._exit(128 + signum)
+
+
 def _timed(run: Callable[[Mapping[str, object]], Mapping[str, object]],
            task: Mapping[str, object]) -> tuple[dict, float]:
     t0 = time.perf_counter()
@@ -135,13 +196,15 @@ def run_all(table: Table, tasks: Iterable[Mapping[str, object]],
 
     if workers <= 1 or len(todo) <= 1:
         for task in todo:
+            if stopping():
+                break
             finish(task, *_timed(run, task))
-        return written
+        return _left(table, written, len(todo))
     from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
     with ProcessPoolExecutor(max_workers=workers) as pool:
         pending = {}
         it = iter(todo)
-        for task in it:                                   # keep the queue short
+        for task in () if stopping() else it:             # keep the queue short
             pending[pool.submit(_timed, run, task)] = task
             if len(pending) >= 4 * workers:
                 break
@@ -150,9 +213,15 @@ def run_all(table: Table, tasks: Iterable[Mapping[str, object]],
             for f in ready:
                 task = pending.pop(f)
                 finish(task, *f.result())
-                nxt = next(it, None)
+                nxt = None if stopping() else next(it, None)
                 if nxt is not None:
                     pending[pool.submit(_timed, run, nxt)] = nxt
+    return _left(table, written, len(todo))
+
+
+def _left(table: Table, written: int, todo: int) -> int:
+    if written < todo:
+        print(f"{table.path.name}: stopped, {todo - written} run(s) left", flush=True)
     return written
 
 
@@ -284,6 +353,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("ids", nargs="*", help="experiments to run, in order")
     ap.add_argument("--list", action="store_true", help="list the experiments")
+    ap.add_argument("--until", metavar="HH:MM", type=next_time,
+                    help="start no run after this local time")
     a = ap.parse_args(argv)
     if a.list or not a.ids:
         for k, (desc, _) in reg.items():
@@ -292,7 +363,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     unknown = [i for i in a.ids if i not in reg]
     if unknown:
         ap.error(f"unknown experiment(s): {', '.join(unknown)}")
+    global _UNTIL
+    _UNTIL = a.until
+    signal.signal(signal.SIGTERM, _on_term)
     for i in a.ids:
+        if stopping():
+            print(f"{i}: not started")
+            continue
         n = reg[i][1]()
         print(f"{i}: {n} new row(s)")
     return 0

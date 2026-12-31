@@ -107,6 +107,13 @@ CSV, or its rows, to run them again. Runs longer than a few minutes are best
 started detached, for example
 `nohup .venv/bin/python harness.py c1 > results/logs/c1.log 2>&1 &`.
 
+To run only while the machine is free, add `--until 07:30`: no run starts
+after that local time. `kill <pid>` lets the current run finish and then
+stops; a second `kill` stops at once and ends the processes of the search too
+(`kill -9` leaves them running). The same command continues later: finished
+rows are kept, and only a run that was stopped before its end is repeated,
+from its start and with its seed.
+
 ```bash
 .venv/bin/python harness.py --list       # the experiments
 .venv/bin/python harness.py s0           # one or more, in order
