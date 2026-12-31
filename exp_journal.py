@@ -53,4 +53,6 @@ def least_period() -> int:
 EXPERIMENTS = {
     "least_period": ("journal inputs: a design with the least always-firing period per "
                      "application (minutes, alone)", least_period),
+    "journal_pilot": ("journal: what an evaluation costs, one short run per instance and arm "
+                      "(more than an hour, detached, alone)", _lazy("journal_pilot", "pilot")),
 }
