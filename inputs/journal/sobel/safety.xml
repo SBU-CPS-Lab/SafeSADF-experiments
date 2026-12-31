@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Written by journal_inputs.py. Illustrative. SILs: get_pixel as SafeDSE's safety_sobel3.xml; abs is added here, so that an actor of SIL 2
+     has the hot, warm and cold duplex. -->
+<safety fault_model="random_hw" fault_unit="fcr" cost_profile="myklebust2015" allow_promotion="true">
+  <default sil="1" loss="drop"/>
+  <actor name="get_pixel" sil="3"/>
+  <actor name="abs" sil="2"/>
+</safety>

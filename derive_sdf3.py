@@ -23,12 +23,16 @@ deviation O4 of the tool's findings). The keys of its duplex standby
 times to the protected function (SafeSADF/data/library/WCETs.xml: 2, 3 and
 25 to 10), rounded: illustrative.
 
+`fsmsadf-susan` (same folder; two scenarios, `microblaze` times) is derived in
+the same way by the journal experiments (`journal_problems.sdf3_model`).
+
     python3 derive_sdf3.py        # writes build/c6/mp3decoder/
 """
 from __future__ import annotations
 
 import sys
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import paths
 
@@ -42,18 +46,20 @@ def _strip(tag: str) -> str:
     return tag.split("}", 1)[-1]
 
 
-def derive() -> dict:
-    """Write the derived file and WCET table; return what was derived."""
+def derive(source: Path = MP3, name: str = "mp3decoder", out: Path = OUT,
+           processor: str = "arm7") -> dict:
+    """Write the derived file and WCET table of a testbench model; return
+    what was derived. `processor` is the processor type of the file's times."""
     from safesadf.model.fsmsadf_input import read_fsmsadf
-    if not MP3.exists():
-        raise SystemExit(f"{MP3} not found: build SDF3 with SafeSADF/tools/build_sdf3.sh")
-    f = read_fsmsadf(MP3)
+    if not source.exists():
+        raise SystemExit(f"{source} not found: build SDF3 with SafeSADF/tools/build_sdf3.sh")
+    f = read_fsmsadf(source)
     times: dict[str, dict[str, int]] = {}            # actor -> scenario graph -> time
     for s in f.scenarios:
         for a in s.actors:
             times.setdefault(a.name, {})[s.graph] = a.exec_time
 
-    tree = ET.parse(MP3)
+    tree = ET.parse(source)
     root = tree.getroot()
     # without XML namespaces: SafeSADF's model reader ignores SDF3's default
     # namespace (uri:sdf3), its independent checker refuses it
@@ -74,8 +80,8 @@ def derive() -> dict:
     candidates = [a for a in sorted(times) if a not in self_loop]
     protected = max(candidates, key=lambda a: (max(times[a].values()), a))
 
-    OUT.mkdir(parents=True, exist_ok=True)
-    tree.write(OUT / "mp3decoder.xml", xml_declaration=True, encoding="UTF-8")
+    out.mkdir(parents=True, exist_ok=True)
+    tree.write(out / f"{name}.xml", xml_declaration=True, encoding="UTF-8")
     rows = []
     for a in sorted(times):
         for g, t in sorted(times[a].items()):
@@ -85,8 +91,8 @@ def derive() -> dict:
                 for kind, (num, den) in RATIOS.items():
                     rows.append((f"{kind}_{key}", round(t * num / den)))
     lines = ['<?xml version="1.0" encoding="UTF-8"?>',
-             "<!-- Derived by derive_sdf3.py from SDF3's mp3decoder.xml: execution times as",
-             "     shipped with SDF3 (arm7), per actor and scenario; the keys of the duplex",
+             f"<!-- Derived by derive_sdf3.py from SDF3's {source.name}: execution times as",
+             f"     shipped with SDF3 ({processor}), per actor and scenario; the keys of the duplex",
              f"     standby of {protected} take the ratios of SafeSADF's library times",
              "     (illustrative). Not part of the repository. -->",
              "<WCET_table>"]
@@ -94,8 +100,8 @@ def derive() -> dict:
         lines.append(f'  <mapping task_type="{key}"><wcet processor="default" mode="default" '
                      f'wcet="{t}"/></mapping>')
     lines.append("</WCET_table>")
-    (OUT / "WCETs.xml").write_text("\n".join(lines) + "\n")
-    return {"file": OUT / "mp3decoder.xml", "wcet": OUT / "WCETs.xml", "protected": protected,
+    (out / "WCETs.xml").write_text("\n".join(lines) + "\n")
+    return {"file": out / f"{name}.xml", "wcet": out / "WCETs.xml", "protected": protected,
             "scenarios": [s.name for s in f.scenarios], "actors": len(times),
             "self_loops": sorted(self_loop)}
 

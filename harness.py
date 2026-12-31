@@ -272,7 +272,11 @@ def checker() -> CheckClient:
 def experiments() -> dict[str, tuple[str, Callable[[], int]]]:
     """Identifier -> (one-line description, function), from the suites."""
     import exp_conf
-    return dict(exp_conf.EXPERIMENTS)
+    import exp_journal
+    both = set(exp_conf.EXPERIMENTS) & set(exp_journal.EXPERIMENTS)
+    if both:
+        raise SystemExit(f"experiments of both suites: {sorted(both)}")
+    return {**exp_conf.EXPERIMENTS, **exp_journal.EXPERIMENTS}
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -1,0 +1,4 @@
+application,least_period,period_exact,reached,evaluation,evaluations,cores,total_cost,check_ok,tool_commit,tool_dirty,sdf3_commit,seconds,finished
+rasta,235,235,True,1522,6000,11,6915,True,029ebf69684f68711373ef423f2a9b3b0b1a44fe,False,7486f5b328c62a064de9ed30643b1fbfa54e542b,123.3,2026-12-31T09:20:41Z
+sobel,320,320,True,1280,6000,6,4236,True,029ebf69684f68711373ef423f2a9b3b0b1a44fe,False,7486f5b328c62a064de9ed30643b1fbfa54e542b,81.275,2026-12-31T09:22:02Z
+jpeg,2524,2524,True,1300,6000,8,5833,True,029ebf69684f68711373ef423f2a9b3b0b1a44fe,False,7486f5b328c62a064de9ed30643b1fbfa54e542b,118.502,2026-12-31T09:24:00Z

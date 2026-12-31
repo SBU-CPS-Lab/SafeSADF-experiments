@@ -1,0 +1,89 @@
+# Written by journal_inputs.py. Illustrative, except the case study's period
+# bound (Medina, Borde and Pautet, SIES 2016, Sec. IV.A). PARAMETERS.md.
+# least_period: the largest time of an actor on the fastest core, which no
+#   design can go below; bounds: factor -> period bound;
+# process_safety_time: bound factor -> number of periods -> bound on the latency
+#   (that many period bounds, plus 1).
+rasta:
+  least_period: 235
+  bounds:
+    '1.00': 235
+    '1.25': 294
+    '1.50': 353
+  restart: 217
+  transfer: 1
+  process_safety_time:
+    '1.00':
+      '1.0': 236
+      '1.5': 354
+      '2.0': 471
+      '3.0': 706
+    '1.25':
+      '1.0': 295
+      '1.5': 442
+      '2.0': 589
+      '3.0': 883
+    '1.50':
+      '1.0': 354
+      '1.5': 531
+      '2.0': 707
+      '3.0': 1060
+sobel:
+  least_period: 320
+  bounds:
+    '1.00': 320
+    '1.25': 400
+    '1.50': 480
+  restart: 224
+  transfer: 1
+  process_safety_time:
+    '1.00':
+      '1.0': 321
+      '1.5': 481
+      '2.0': 641
+      '3.0': 961
+    '1.25':
+      '1.0': 401
+      '1.5': 601
+      '2.0': 801
+      '3.0': 1201
+    '1.50':
+      '1.0': 481
+      '1.5': 721
+      '2.0': 961
+      '3.0': 1441
+jpeg:
+  least_period: 2524
+  bounds:
+    '1.00': 2524
+    '1.25': 3155
+    '1.50': 3786
+  restart: 1191
+  transfer: 1
+  process_safety_time:
+    '1.00':
+      '1.0': 2525
+      '1.5': 3787
+      '2.0': 5049
+      '3.0': 7573
+    '1.25':
+      '1.0': 3156
+      '1.5': 4734
+      '2.0': 6311
+      '3.0': 9466
+    '1.50':
+      '1.0': 3787
+      '1.5': 5680
+      '2.0': 7573
+      '3.0': 11359
+case_study:
+  bounds:
+    '1.00': 50
+  restart: 15
+  transfer: 1
+  process_safety_time:
+    '1.00':
+      '1.0': 51
+      '1.5': 76
+      '2.0': 101
+      '3.0': 151

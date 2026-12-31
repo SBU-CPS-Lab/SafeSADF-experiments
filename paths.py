@@ -29,6 +29,7 @@ INPUTS = ROOT / "inputs"
 RESULTS = ROOT / "results"
 CONF_RESULTS = RESULTS / "conf"
 JOURNAL_RESULTS = RESULTS / "journal"
+ENV = {"conf": RESULTS / "env.txt", "journal": JOURNAL_RESULTS / "env.txt"}   # record_env.py
 TMP = RESULTS / "tmp"          # scratch files, not tracked
 LOGS = RESULTS / "logs"        # logs of detached runs, not tracked
 RUNS = ROOT / "runs"           # raw result directories of search runs, not tracked

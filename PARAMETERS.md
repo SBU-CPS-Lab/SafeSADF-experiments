@@ -156,3 +156,50 @@ Problems are written at run time by `problems.py` into `results/tmp/problems/`
 | Firings before the loss is known | the pairs with a negative decision slack in some row: the largest due and real gap of those rows against the latency. The rows hold maxima over all runs of the row, not of the runs with a negative slack, so the figure is an upper bound for the affected runs (exact where every run of a row has a negative slack, as at the WCETs) | method |
 | Designs not of the library | the three designs of `SafeSADF/data/risk`: cold duplex with the spare's core in `default`, cold duplex with it in `slow`, hot duplex | C5's designs |
 
+## RASTA, Sobel, JPEG and the case study with the pattern library (journal)
+
+Written by `journal_inputs.py` into `inputs/journal/` and used through
+`journal_problems.py`.
+
+| Parameter | Value | Source |
+|---|---|---|
+| Graphs and nominal times | RASTA (`c_rasta`, 7 actors), Sobel (`a_sobel`, 4 actors), JPEG encoder with three parallel branches (`jpeg_r3`, 6 actors, repetition vector 1 1 3 3 1 1) | benchmark of Rosvall and Sander (ACM TODAES, 2017) via SafeDSE; `SafeSADF/data/rosvall/a_sobel.hsdf.xml`, `SafeSADF/data/apps/` |
+| Platform | `mixed_3type`: up to 3 cards with 2 cortexR cores (SIL 4), 3 with 2 ppcE200 (SIL 4), 4 with 4 cortexM (SIL 2) | **illustrative**; SafeDSE, `SafeSADF/data/platform/mixed_3type.xml` |
+| Times of the actors | nominal time x cycle factor of the core mode, rounded to the nearest whole number | **illustrative**; the rule of `SafeDSE/tools/mkwcets.py`. RASTA's rows equal `SafeSADF/data/WCETs_3type.xml` |
+| Times of the pattern components | factor x nominal time of the actor, rounded up, x cycle factor, rounded up. Factors: detector 0.2, standby 0.3, takeover 2.5, checker 0.3, voter 0.2, alternate 1.2, acceptance test 0.2, recovery 1.6, selector 0.1, fallback 0.4, fallback takeover 0.6, executive 0.2 | **illustrative**; `COMPONENT_FACTORS` of `SafeSADF/tools/generate_graph.py`, the ratios of the library's reference chain (`SafeSADF/data/library/WCETs.xml`) |
+| SILs (default 1) | RASTA: frontEnd 3, compJah 3, backEnd 2. Sobel: get_pixel 3, abs 2. JPEG: getImage 3, Huffman 2 | **illustrative**. RASTA: `SafeDSE/data/safety_rasta.xml`. Sobel: `safety_sobel3.xml` there; abs is added, so that an actor of SIL 2 has the hot, warm and cold duplex. JPEG: `safety_jpeg.xml` there, which names the first copies of the single-rate graph; here the SIL holds for every firing |
+| Fault model, fault unit | `random_hw`, card (`fcr`) | the library's standby patterns cover random hardware faults only |
+| Loss reaction | `drop` for every actor; `recover` where recovery bindings are compared | **illustrative**. As SafeSADF's generated graphs. With `fail_safe` the loss of a card that holds any unprotected actor stops the application, and a design could meet a process safety time by stopping |
+| Migration delay | restart = 1.5 x the mean nominal time of the actors, rounded up (RASTA 217, Sobel 224, JPEG 1191, case study 15), plus 1 per unit of state | **illustrative**: what a cold takeover adds to the computation (factor 2.5) on average, so that a migration and a cold takeover cost about the same. Case study: the mean over the actors of the larger of the times in `lo` and `hi`; its graphs state no state sizes |
+| Period bounds | 1.0, 1.25 and 1.5 x the least period, rounded up: RASTA 235, 294, 353; Sobel 320, 400, 480; JPEG 2524, 3155, 3786. Every mode has the same bound | **illustrative** factors. The least period is the largest nominal time of an actor: no core is faster than cycle factor 1, so no design goes below it. A design with every replica firing that reaches it: `results/journal/least_period.csv` |
+| Process safety times | 1, 1.5, 2 and 3 period bounds, rounded up, plus 1 | **illustrative**. A hot takeover takes exactly one period, and SafeSADF's evaluator counts a latency equal to the process safety time as late (tolerance of SDF3's figures); the 1 avoids that |
+| Case study | the C4 problem: five channel cards and times for the dual 2-of-2; period bound 50 ms for both applications | as C4. The case study that comes with SafeSADF admits triple modular redundancy only, so it has no hot or cold variant to choose from |
+
+Patterns and variants that SafeSADF's decoder offers each actor
+(`journal_inputs.py --table`). The library has no warm variant for SIL 3.
+
+| Application | Actor | SIL | Admissible patterns (variants) |
+|---|---|---|---|
+| rasta | frontEnd | 3 | tmr_two_of_three, dual_two_of_two_standby (hot, cold) |
+| rasta | rasta | 1 | none, duplex_standby (hot, warm, cold), doer_checker_failsafe, degraded_fallback (hot, cold) |
+| rasta | powspec | 1 | none, duplex_standby (hot, warm, cold), doer_checker_failsafe, degraded_fallback (hot, cold) |
+| rasta | audspec | 1 | none, duplex_standby (hot, warm, cold), doer_checker_failsafe, degraded_fallback (hot, cold) |
+| rasta | compJah | 3 | tmr_two_of_three, dual_two_of_two_standby (hot, cold) |
+| rasta | rastaFilter | 1 | none, duplex_standby (hot, warm, cold), doer_checker_failsafe, degraded_fallback (hot, cold) |
+| rasta | backEnd | 2 | duplex_standby (hot, warm, cold), doer_checker_failsafe, degraded_fallback (hot, cold) |
+| sobel | get_pixel | 3 | tmr_two_of_three, dual_two_of_two_standby (hot, cold) |
+| sobel | gx | 1 | none, duplex_standby (hot, warm, cold), doer_checker_failsafe, degraded_fallback (hot, cold) |
+| sobel | gy | 1 | none, duplex_standby (hot, warm, cold), doer_checker_failsafe, degraded_fallback (hot, cold) |
+| sobel | abs | 2 | duplex_standby (hot, warm, cold), doer_checker_failsafe, degraded_fallback (hot, cold) |
+| jpeg | getImage | 3 | tmr_two_of_three, dual_two_of_two_standby (hot, cold) |
+| jpeg | CC | 1 | none, duplex_standby (hot, warm, cold), doer_checker_failsafe, degraded_fallback (hot, cold) |
+| jpeg | DCT | 1 | none, duplex_standby (hot, warm, cold), doer_checker_failsafe, degraded_fallback (hot, cold) |
+| jpeg | Huffman | 2 | duplex_standby (hot, warm, cold), doer_checker_failsafe, degraded_fallback (hot, cold) |
+| jpeg | CS | 1 | none, duplex_standby (hot, warm, cold), doer_checker_failsafe, degraded_fallback (hot, cold) |
+| jpeg | writeImage | 1 | none, duplex_standby (hot, warm, cold), doer_checker_failsafe, degraded_fallback (hot, cold) |
+| case_study | Avoid | 3 | tmr_two_of_three, dual_two_of_two_standby (hot, cold) |
+| case_study | Nav | 1 | none |
+| case_study | Stab | 3 | tmr_two_of_three, dual_two_of_two_standby (hot, cold) |
+| case_study | Log | 0 | none |
+| case_study | Shar | 0 | none |
+| case_study | Video | 0 | none |

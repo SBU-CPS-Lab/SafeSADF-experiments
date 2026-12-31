@@ -37,14 +37,17 @@ Every row left out, every value that differs from its expected value and
 every row produced from a tool checkout with local changes is printed as a
 WARNING. The exit status is 1 when there is a warning.
 
-    python3 make_macros.py
+    python3 make_macros.py             # both papers
+    python3 make_macros.py journal     # one paper: `conf` or `journal`
 """
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import re
 import subprocess
+from collections.abc import Sequence
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
@@ -1902,10 +1905,10 @@ def conf_ec2(p: Paper) -> None:
 
 
 def setup(p: Paper) -> None:
-    """The machine and the versions, from results/env.txt."""
-    env_path = paths.RESULTS / "env.txt"
+    """The machine and the versions, from the paper's environment file."""
+    env_path = paths.ENV[p.name]
     if not env_path.exists():
-        warn("results/env.txt not found: run record_env.py")
+        warn(f"{env_path.relative_to(paths.ROOT)} not found: run record_env.py {p.name}")
         return
     env = env_path.read_text()
 
@@ -1937,7 +1940,7 @@ def setup(p: Paper) -> None:
                             ":!generated"], capture_output=True, text=True).stdout.strip()
     if head:
         p.macro("SetupExperimentsCommit", head)
-        if dirty and p.name == "conf":
+        if dirty:
             print(f"note: uncommitted changes outside generated/; \\resSetupExperimentsCommit "
                   f"names {head}: commit, then run make_macros.py again")
     for name, pattern in (("SetupToolCommit", r"^## SafeSADF\ncommit ([0-9a-f]{7})"),
@@ -2289,26 +2292,46 @@ def conf_details(p: Paper) -> None:
 
 
 # ---------------------------------------------------------------------------
-def main() -> int:
-    conf = Paper("conf", paths.CONF_OUT)
-    journal = Paper("journal", paths.JOURNAL_OUT)
-    for paper in (conf, journal):
+def conference(p: Paper) -> None:
+    conf_s0(p)
+    conf_c1a(p)
+    conf_trace(p)
+    conf_c1b(p)
+    conf_c2(p)
+    conf_c3(p)
+    conf_c4(p)
+    conf_c5(p)
+    conf_ec2(p)
+    conf_c6(p)
+    conf_cost(p)
+    conf_wcet(p)
+    conf_checker_tests(p)
+    conf_details(p)
+
+
+# ---------------------------------------------------------------------------
+# Journal
+# ---------------------------------------------------------------------------
+def journal(p: Paper) -> None:
+    """One function per experiment, `journal_j<n>`, each from its CSV files in
+    `results/journal/`; none yet."""
+
+
+PAPERS = {"conf": (paths.CONF_OUT, conference), "journal": (paths.JOURNAL_OUT, journal)}
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("papers", nargs="*", metavar="paper", help="conf, journal (default: both)")
+    chosen = ap.parse_args(argv).papers or list(PAPERS)
+    unknown = sorted(set(chosen) - set(PAPERS))
+    if unknown:
+        ap.error(f"unknown paper(s): {', '.join(unknown)}; there are {', '.join(PAPERS)}")
+    for name in chosen:
+        out, fill = PAPERS[name]
+        paper = Paper(name, out)
         setup(paper)
-    conf_s0(conf)
-    conf_c1a(conf)
-    conf_trace(conf)
-    conf_c1b(conf)
-    conf_c2(conf)
-    conf_c3(conf)
-    conf_c4(conf)
-    conf_c5(conf)
-    conf_ec2(conf)
-    conf_c6(conf)
-    conf_cost(conf)
-    conf_wcet(conf)
-    conf_checker_tests(conf)
-    conf_details(conf)
-    for paper in (conf, journal):
+        fill(paper)
         paper.write()
     if warnings:
         print(f"\n{len(warnings)} WARNING(s):")

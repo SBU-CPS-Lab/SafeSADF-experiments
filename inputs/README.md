@@ -17,3 +17,15 @@ copied here.
 
 Platforms, safety specifications and design constraints are written at run
 time by `problems.py` (values in `PARAMETERS.md`).
+
+## `journal/`
+
+Written by `journal_inputs.py`; do not edit by hand.
+
+| File | Content |
+|---|---|
+| `rasta/`, `sobel/`, `jpeg/` | per application: `WCETs.xml`, execution times on the platform `mixed_3type` of SafeSADF for every key of its pattern library; `safety.xml`, the SILs with the loss reaction `drop`; `safety_recover.xml`, the same with `recover` and the migration delay |
+| `bounds.yaml` | per application the least period, the period bounds, the process safety times and the migration delay; also for the case study |
+
+The problem files that use them are written at run time by
+`journal_problems.py`.

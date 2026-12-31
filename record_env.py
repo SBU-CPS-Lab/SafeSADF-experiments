@@ -5,15 +5,20 @@ Machine, operating system, Python and its packages, the commits of SafeSADF,
 SafeDSE and SDF3, and MiniZinc with its solvers (used for SafeDSE's exact
 reference). Run it on the machine that produces the results, after a change
 of any of these; `make_macros.py` reads the machine description from it.
+The two papers use different versions of SafeSADF, so the journal suite has
+a file of its own, `results/journal/env.txt`.
 
-    python3 record_env.py
+    python3 record_env.py            # conference
+    python3 record_env.py journal    # journal
 """
 from __future__ import annotations
 
+import argparse
 import os
 import platform
 import subprocess
 import sys
+from collections.abc import Sequence
 from datetime import datetime, timezone
 
 import paths
@@ -40,7 +45,10 @@ def os_release() -> str:
     return "unknown"
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("paper", nargs="?", choices=("conf", "journal"), default="conf")
+    paper = ap.parse_args(argv).paper
     lscpu = {k.strip(): v.strip() for k, _, v in
              (line.partition(":") for line in sh(["lscpu"]).splitlines())}
     mem = next((line.split()[1] for line in open("/proc/meminfo")
@@ -79,7 +87,7 @@ def main() -> int:
         sh(["minizinc", "--version"]),
         sh(["minizinc", "--solvers"]),
     ]
-    out = paths.RESULTS / "env.txt"
+    out = paths.ENV[paper]
     out.parent.mkdir(parents=True, exist_ok=True)
     text = "\n".join(lines) + "\n"
     # never record the local user's home directory in a public file

@@ -1,0 +1,370 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Written by journal_inputs.py. Illustrative times: the actors' nominal times by the
+     platform's cycle factors, the pattern components by the factors of SafeSADF's
+     tools/generate_graph.py. Not measurements. PARAMETERS.md. -->
+<WCET_table>
+  <mapping task_type="getPixel">
+    <wcet processor="cortexR" mode="standard" wcet="320"/>
+    <wcet processor="cortexR" mode="eco" wcet="416"/>
+    <wcet processor="ppcE200" mode="standard" wcet="368"/>
+    <wcet processor="cortexM" mode="standard" wcet="512"/>
+    <wcet processor="cortexM" mode="performance" wcet="384"/>
+  </mapping>
+  <mapping task_type="acceptance_getPixel">
+    <wcet processor="cortexR" mode="standard" wcet="64"/>
+    <wcet processor="cortexR" mode="eco" wcet="84"/>
+    <wcet processor="ppcE200" mode="standard" wcet="74"/>
+    <wcet processor="cortexM" mode="standard" wcet="103"/>
+    <wcet processor="cortexM" mode="performance" wcet="77"/>
+  </mapping>
+  <mapping task_type="alternate_getPixel">
+    <wcet processor="cortexR" mode="standard" wcet="384"/>
+    <wcet processor="cortexR" mode="eco" wcet="500"/>
+    <wcet processor="ppcE200" mode="standard" wcet="442"/>
+    <wcet processor="cortexM" mode="standard" wcet="615"/>
+    <wcet processor="cortexM" mode="performance" wcet="461"/>
+  </mapping>
+  <mapping task_type="checker_getPixel">
+    <wcet processor="cortexR" mode="standard" wcet="96"/>
+    <wcet processor="cortexR" mode="eco" wcet="125"/>
+    <wcet processor="ppcE200" mode="standard" wcet="111"/>
+    <wcet processor="cortexM" mode="standard" wcet="154"/>
+    <wcet processor="cortexM" mode="performance" wcet="116"/>
+  </mapping>
+  <mapping task_type="detector_getPixel">
+    <wcet processor="cortexR" mode="standard" wcet="64"/>
+    <wcet processor="cortexR" mode="eco" wcet="84"/>
+    <wcet processor="ppcE200" mode="standard" wcet="74"/>
+    <wcet processor="cortexM" mode="standard" wcet="103"/>
+    <wcet processor="cortexM" mode="performance" wcet="77"/>
+  </mapping>
+  <mapping task_type="executive_getPixel">
+    <wcet processor="cortexR" mode="standard" wcet="64"/>
+    <wcet processor="cortexR" mode="eco" wcet="84"/>
+    <wcet processor="ppcE200" mode="standard" wcet="74"/>
+    <wcet processor="cortexM" mode="standard" wcet="103"/>
+    <wcet processor="cortexM" mode="performance" wcet="77"/>
+  </mapping>
+  <mapping task_type="fallback_getPixel">
+    <wcet processor="cortexR" mode="standard" wcet="128"/>
+    <wcet processor="cortexR" mode="eco" wcet="167"/>
+    <wcet processor="ppcE200" mode="standard" wcet="148"/>
+    <wcet processor="cortexM" mode="standard" wcet="205"/>
+    <wcet processor="cortexM" mode="performance" wcet="154"/>
+  </mapping>
+  <mapping task_type="fallback_takeover_getPixel">
+    <wcet processor="cortexR" mode="standard" wcet="192"/>
+    <wcet processor="cortexR" mode="eco" wcet="250"/>
+    <wcet processor="ppcE200" mode="standard" wcet="221"/>
+    <wcet processor="cortexM" mode="standard" wcet="308"/>
+    <wcet processor="cortexM" mode="performance" wcet="231"/>
+  </mapping>
+  <mapping task_type="recovery_getPixel">
+    <wcet processor="cortexR" mode="standard" wcet="512"/>
+    <wcet processor="cortexR" mode="eco" wcet="666"/>
+    <wcet processor="ppcE200" mode="standard" wcet="589"/>
+    <wcet processor="cortexM" mode="standard" wcet="820"/>
+    <wcet processor="cortexM" mode="performance" wcet="615"/>
+  </mapping>
+  <mapping task_type="selector_getPixel">
+    <wcet processor="cortexR" mode="standard" wcet="32"/>
+    <wcet processor="cortexR" mode="eco" wcet="42"/>
+    <wcet processor="ppcE200" mode="standard" wcet="37"/>
+    <wcet processor="cortexM" mode="standard" wcet="52"/>
+    <wcet processor="cortexM" mode="performance" wcet="39"/>
+  </mapping>
+  <mapping task_type="standby_getPixel">
+    <wcet processor="cortexR" mode="standard" wcet="96"/>
+    <wcet processor="cortexR" mode="eco" wcet="125"/>
+    <wcet processor="ppcE200" mode="standard" wcet="111"/>
+    <wcet processor="cortexM" mode="standard" wcet="154"/>
+    <wcet processor="cortexM" mode="performance" wcet="116"/>
+  </mapping>
+  <mapping task_type="takeover_getPixel">
+    <wcet processor="cortexR" mode="standard" wcet="800"/>
+    <wcet processor="cortexR" mode="eco" wcet="1040"/>
+    <wcet processor="ppcE200" mode="standard" wcet="920"/>
+    <wcet processor="cortexM" mode="standard" wcet="1280"/>
+    <wcet processor="cortexM" mode="performance" wcet="960"/>
+  </mapping>
+  <mapping task_type="voter_getPixel">
+    <wcet processor="cortexR" mode="standard" wcet="64"/>
+    <wcet processor="cortexR" mode="eco" wcet="84"/>
+    <wcet processor="ppcE200" mode="standard" wcet="74"/>
+    <wcet processor="cortexM" mode="standard" wcet="103"/>
+    <wcet processor="cortexM" mode="performance" wcet="77"/>
+  </mapping>
+  <mapping task_type="GX">
+    <wcet processor="cortexR" mode="standard" wcet="77"/>
+    <wcet processor="cortexR" mode="eco" wcet="100"/>
+    <wcet processor="ppcE200" mode="standard" wcet="89"/>
+    <wcet processor="cortexM" mode="standard" wcet="123"/>
+    <wcet processor="cortexM" mode="performance" wcet="92"/>
+  </mapping>
+  <mapping task_type="acceptance_GX">
+    <wcet processor="cortexR" mode="standard" wcet="16"/>
+    <wcet processor="cortexR" mode="eco" wcet="21"/>
+    <wcet processor="ppcE200" mode="standard" wcet="19"/>
+    <wcet processor="cortexM" mode="standard" wcet="26"/>
+    <wcet processor="cortexM" mode="performance" wcet="20"/>
+  </mapping>
+  <mapping task_type="alternate_GX">
+    <wcet processor="cortexR" mode="standard" wcet="93"/>
+    <wcet processor="cortexR" mode="eco" wcet="121"/>
+    <wcet processor="ppcE200" mode="standard" wcet="107"/>
+    <wcet processor="cortexM" mode="standard" wcet="149"/>
+    <wcet processor="cortexM" mode="performance" wcet="112"/>
+  </mapping>
+  <mapping task_type="checker_GX">
+    <wcet processor="cortexR" mode="standard" wcet="24"/>
+    <wcet processor="cortexR" mode="eco" wcet="32"/>
+    <wcet processor="ppcE200" mode="standard" wcet="28"/>
+    <wcet processor="cortexM" mode="standard" wcet="39"/>
+    <wcet processor="cortexM" mode="performance" wcet="29"/>
+  </mapping>
+  <mapping task_type="detector_GX">
+    <wcet processor="cortexR" mode="standard" wcet="16"/>
+    <wcet processor="cortexR" mode="eco" wcet="21"/>
+    <wcet processor="ppcE200" mode="standard" wcet="19"/>
+    <wcet processor="cortexM" mode="standard" wcet="26"/>
+    <wcet processor="cortexM" mode="performance" wcet="20"/>
+  </mapping>
+  <mapping task_type="executive_GX">
+    <wcet processor="cortexR" mode="standard" wcet="16"/>
+    <wcet processor="cortexR" mode="eco" wcet="21"/>
+    <wcet processor="ppcE200" mode="standard" wcet="19"/>
+    <wcet processor="cortexM" mode="standard" wcet="26"/>
+    <wcet processor="cortexM" mode="performance" wcet="20"/>
+  </mapping>
+  <mapping task_type="fallback_GX">
+    <wcet processor="cortexR" mode="standard" wcet="31"/>
+    <wcet processor="cortexR" mode="eco" wcet="41"/>
+    <wcet processor="ppcE200" mode="standard" wcet="36"/>
+    <wcet processor="cortexM" mode="standard" wcet="50"/>
+    <wcet processor="cortexM" mode="performance" wcet="38"/>
+  </mapping>
+  <mapping task_type="fallback_takeover_GX">
+    <wcet processor="cortexR" mode="standard" wcet="47"/>
+    <wcet processor="cortexR" mode="eco" wcet="62"/>
+    <wcet processor="ppcE200" mode="standard" wcet="55"/>
+    <wcet processor="cortexM" mode="standard" wcet="76"/>
+    <wcet processor="cortexM" mode="performance" wcet="57"/>
+  </mapping>
+  <mapping task_type="recovery_GX">
+    <wcet processor="cortexR" mode="standard" wcet="124"/>
+    <wcet processor="cortexR" mode="eco" wcet="162"/>
+    <wcet processor="ppcE200" mode="standard" wcet="143"/>
+    <wcet processor="cortexM" mode="standard" wcet="199"/>
+    <wcet processor="cortexM" mode="performance" wcet="149"/>
+  </mapping>
+  <mapping task_type="selector_GX">
+    <wcet processor="cortexR" mode="standard" wcet="8"/>
+    <wcet processor="cortexR" mode="eco" wcet="11"/>
+    <wcet processor="ppcE200" mode="standard" wcet="10"/>
+    <wcet processor="cortexM" mode="standard" wcet="13"/>
+    <wcet processor="cortexM" mode="performance" wcet="10"/>
+  </mapping>
+  <mapping task_type="standby_GX">
+    <wcet processor="cortexR" mode="standard" wcet="24"/>
+    <wcet processor="cortexR" mode="eco" wcet="32"/>
+    <wcet processor="ppcE200" mode="standard" wcet="28"/>
+    <wcet processor="cortexM" mode="standard" wcet="39"/>
+    <wcet processor="cortexM" mode="performance" wcet="29"/>
+  </mapping>
+  <mapping task_type="takeover_GX">
+    <wcet processor="cortexR" mode="standard" wcet="193"/>
+    <wcet processor="cortexR" mode="eco" wcet="251"/>
+    <wcet processor="ppcE200" mode="standard" wcet="222"/>
+    <wcet processor="cortexM" mode="standard" wcet="309"/>
+    <wcet processor="cortexM" mode="performance" wcet="232"/>
+  </mapping>
+  <mapping task_type="voter_GX">
+    <wcet processor="cortexR" mode="standard" wcet="16"/>
+    <wcet processor="cortexR" mode="eco" wcet="21"/>
+    <wcet processor="ppcE200" mode="standard" wcet="19"/>
+    <wcet processor="cortexM" mode="standard" wcet="26"/>
+    <wcet processor="cortexM" mode="performance" wcet="20"/>
+  </mapping>
+  <mapping task_type="GY">
+    <wcet processor="cortexR" mode="standard" wcet="77"/>
+    <wcet processor="cortexR" mode="eco" wcet="100"/>
+    <wcet processor="ppcE200" mode="standard" wcet="89"/>
+    <wcet processor="cortexM" mode="standard" wcet="123"/>
+    <wcet processor="cortexM" mode="performance" wcet="92"/>
+  </mapping>
+  <mapping task_type="acceptance_GY">
+    <wcet processor="cortexR" mode="standard" wcet="16"/>
+    <wcet processor="cortexR" mode="eco" wcet="21"/>
+    <wcet processor="ppcE200" mode="standard" wcet="19"/>
+    <wcet processor="cortexM" mode="standard" wcet="26"/>
+    <wcet processor="cortexM" mode="performance" wcet="20"/>
+  </mapping>
+  <mapping task_type="alternate_GY">
+    <wcet processor="cortexR" mode="standard" wcet="93"/>
+    <wcet processor="cortexR" mode="eco" wcet="121"/>
+    <wcet processor="ppcE200" mode="standard" wcet="107"/>
+    <wcet processor="cortexM" mode="standard" wcet="149"/>
+    <wcet processor="cortexM" mode="performance" wcet="112"/>
+  </mapping>
+  <mapping task_type="checker_GY">
+    <wcet processor="cortexR" mode="standard" wcet="24"/>
+    <wcet processor="cortexR" mode="eco" wcet="32"/>
+    <wcet processor="ppcE200" mode="standard" wcet="28"/>
+    <wcet processor="cortexM" mode="standard" wcet="39"/>
+    <wcet processor="cortexM" mode="performance" wcet="29"/>
+  </mapping>
+  <mapping task_type="detector_GY">
+    <wcet processor="cortexR" mode="standard" wcet="16"/>
+    <wcet processor="cortexR" mode="eco" wcet="21"/>
+    <wcet processor="ppcE200" mode="standard" wcet="19"/>
+    <wcet processor="cortexM" mode="standard" wcet="26"/>
+    <wcet processor="cortexM" mode="performance" wcet="20"/>
+  </mapping>
+  <mapping task_type="executive_GY">
+    <wcet processor="cortexR" mode="standard" wcet="16"/>
+    <wcet processor="cortexR" mode="eco" wcet="21"/>
+    <wcet processor="ppcE200" mode="standard" wcet="19"/>
+    <wcet processor="cortexM" mode="standard" wcet="26"/>
+    <wcet processor="cortexM" mode="performance" wcet="20"/>
+  </mapping>
+  <mapping task_type="fallback_GY">
+    <wcet processor="cortexR" mode="standard" wcet="31"/>
+    <wcet processor="cortexR" mode="eco" wcet="41"/>
+    <wcet processor="ppcE200" mode="standard" wcet="36"/>
+    <wcet processor="cortexM" mode="standard" wcet="50"/>
+    <wcet processor="cortexM" mode="performance" wcet="38"/>
+  </mapping>
+  <mapping task_type="fallback_takeover_GY">
+    <wcet processor="cortexR" mode="standard" wcet="47"/>
+    <wcet processor="cortexR" mode="eco" wcet="62"/>
+    <wcet processor="ppcE200" mode="standard" wcet="55"/>
+    <wcet processor="cortexM" mode="standard" wcet="76"/>
+    <wcet processor="cortexM" mode="performance" wcet="57"/>
+  </mapping>
+  <mapping task_type="recovery_GY">
+    <wcet processor="cortexR" mode="standard" wcet="124"/>
+    <wcet processor="cortexR" mode="eco" wcet="162"/>
+    <wcet processor="ppcE200" mode="standard" wcet="143"/>
+    <wcet processor="cortexM" mode="standard" wcet="199"/>
+    <wcet processor="cortexM" mode="performance" wcet="149"/>
+  </mapping>
+  <mapping task_type="selector_GY">
+    <wcet processor="cortexR" mode="standard" wcet="8"/>
+    <wcet processor="cortexR" mode="eco" wcet="11"/>
+    <wcet processor="ppcE200" mode="standard" wcet="10"/>
+    <wcet processor="cortexM" mode="standard" wcet="13"/>
+    <wcet processor="cortexM" mode="performance" wcet="10"/>
+  </mapping>
+  <mapping task_type="standby_GY">
+    <wcet processor="cortexR" mode="standard" wcet="24"/>
+    <wcet processor="cortexR" mode="eco" wcet="32"/>
+    <wcet processor="ppcE200" mode="standard" wcet="28"/>
+    <wcet processor="cortexM" mode="standard" wcet="39"/>
+    <wcet processor="cortexM" mode="performance" wcet="29"/>
+  </mapping>
+  <mapping task_type="takeover_GY">
+    <wcet processor="cortexR" mode="standard" wcet="193"/>
+    <wcet processor="cortexR" mode="eco" wcet="251"/>
+    <wcet processor="ppcE200" mode="standard" wcet="222"/>
+    <wcet processor="cortexM" mode="standard" wcet="309"/>
+    <wcet processor="cortexM" mode="performance" wcet="232"/>
+  </mapping>
+  <mapping task_type="voter_GY">
+    <wcet processor="cortexR" mode="standard" wcet="16"/>
+    <wcet processor="cortexR" mode="eco" wcet="21"/>
+    <wcet processor="ppcE200" mode="standard" wcet="19"/>
+    <wcet processor="cortexM" mode="standard" wcet="26"/>
+    <wcet processor="cortexM" mode="performance" wcet="20"/>
+  </mapping>
+  <mapping task_type="ABS">
+    <wcet processor="cortexR" mode="standard" wcet="123"/>
+    <wcet processor="cortexR" mode="eco" wcet="160"/>
+    <wcet processor="ppcE200" mode="standard" wcet="141"/>
+    <wcet processor="cortexM" mode="standard" wcet="197"/>
+    <wcet processor="cortexM" mode="performance" wcet="148"/>
+  </mapping>
+  <mapping task_type="acceptance_ABS">
+    <wcet processor="cortexR" mode="standard" wcet="25"/>
+    <wcet processor="cortexR" mode="eco" wcet="33"/>
+    <wcet processor="ppcE200" mode="standard" wcet="29"/>
+    <wcet processor="cortexM" mode="standard" wcet="40"/>
+    <wcet processor="cortexM" mode="performance" wcet="30"/>
+  </mapping>
+  <mapping task_type="alternate_ABS">
+    <wcet processor="cortexR" mode="standard" wcet="148"/>
+    <wcet processor="cortexR" mode="eco" wcet="193"/>
+    <wcet processor="ppcE200" mode="standard" wcet="171"/>
+    <wcet processor="cortexM" mode="standard" wcet="237"/>
+    <wcet processor="cortexM" mode="performance" wcet="178"/>
+  </mapping>
+  <mapping task_type="checker_ABS">
+    <wcet processor="cortexR" mode="standard" wcet="37"/>
+    <wcet processor="cortexR" mode="eco" wcet="49"/>
+    <wcet processor="ppcE200" mode="standard" wcet="43"/>
+    <wcet processor="cortexM" mode="standard" wcet="60"/>
+    <wcet processor="cortexM" mode="performance" wcet="45"/>
+  </mapping>
+  <mapping task_type="detector_ABS">
+    <wcet processor="cortexR" mode="standard" wcet="25"/>
+    <wcet processor="cortexR" mode="eco" wcet="33"/>
+    <wcet processor="ppcE200" mode="standard" wcet="29"/>
+    <wcet processor="cortexM" mode="standard" wcet="40"/>
+    <wcet processor="cortexM" mode="performance" wcet="30"/>
+  </mapping>
+  <mapping task_type="executive_ABS">
+    <wcet processor="cortexR" mode="standard" wcet="25"/>
+    <wcet processor="cortexR" mode="eco" wcet="33"/>
+    <wcet processor="ppcE200" mode="standard" wcet="29"/>
+    <wcet processor="cortexM" mode="standard" wcet="40"/>
+    <wcet processor="cortexM" mode="performance" wcet="30"/>
+  </mapping>
+  <mapping task_type="fallback_ABS">
+    <wcet processor="cortexR" mode="standard" wcet="50"/>
+    <wcet processor="cortexR" mode="eco" wcet="65"/>
+    <wcet processor="ppcE200" mode="standard" wcet="58"/>
+    <wcet processor="cortexM" mode="standard" wcet="80"/>
+    <wcet processor="cortexM" mode="performance" wcet="60"/>
+  </mapping>
+  <mapping task_type="fallback_takeover_ABS">
+    <wcet processor="cortexR" mode="standard" wcet="74"/>
+    <wcet processor="cortexR" mode="eco" wcet="97"/>
+    <wcet processor="ppcE200" mode="standard" wcet="86"/>
+    <wcet processor="cortexM" mode="standard" wcet="119"/>
+    <wcet processor="cortexM" mode="performance" wcet="89"/>
+  </mapping>
+  <mapping task_type="recovery_ABS">
+    <wcet processor="cortexR" mode="standard" wcet="197"/>
+    <wcet processor="cortexR" mode="eco" wcet="257"/>
+    <wcet processor="ppcE200" mode="standard" wcet="227"/>
+    <wcet processor="cortexM" mode="standard" wcet="316"/>
+    <wcet processor="cortexM" mode="performance" wcet="237"/>
+  </mapping>
+  <mapping task_type="selector_ABS">
+    <wcet processor="cortexR" mode="standard" wcet="13"/>
+    <wcet processor="cortexR" mode="eco" wcet="17"/>
+    <wcet processor="ppcE200" mode="standard" wcet="15"/>
+    <wcet processor="cortexM" mode="standard" wcet="21"/>
+    <wcet processor="cortexM" mode="performance" wcet="16"/>
+  </mapping>
+  <mapping task_type="standby_ABS">
+    <wcet processor="cortexR" mode="standard" wcet="37"/>
+    <wcet processor="cortexR" mode="eco" wcet="49"/>
+    <wcet processor="ppcE200" mode="standard" wcet="43"/>
+    <wcet processor="cortexM" mode="standard" wcet="60"/>
+    <wcet processor="cortexM" mode="performance" wcet="45"/>
+  </mapping>
+  <mapping task_type="takeover_ABS">
+    <wcet processor="cortexR" mode="standard" wcet="308"/>
+    <wcet processor="cortexR" mode="eco" wcet="401"/>
+    <wcet processor="ppcE200" mode="standard" wcet="355"/>
+    <wcet processor="cortexM" mode="standard" wcet="493"/>
+    <wcet processor="cortexM" mode="performance" wcet="370"/>
+  </mapping>
+  <mapping task_type="voter_ABS">
+    <wcet processor="cortexR" mode="standard" wcet="25"/>
+    <wcet processor="cortexR" mode="eco" wcet="33"/>
+    <wcet processor="ppcE200" mode="standard" wcet="29"/>
+    <wcet processor="cortexM" mode="standard" wcet="40"/>
+    <wcet processor="cortexM" mode="performance" wcet="30"/>
+  </mapping>
+</WCET_table>

@@ -34,12 +34,15 @@ seconds, or run any experiment again.
 | `conf_scaling.py` | C6 (cost of the analysis) |
 | `conf_extra.py` | further checks of the conference results: the unprotected chain and the split of the PFH, peak memory, cold against hot over random WCET tables |
 | `conf_exec.py`, `exec_sim.py` | execution check of the takeover latency: designs, tasks and rows; the discrete-event execution of a design's static orders with a lost fault unit, which imports nothing from SafeSADF |
+| `exp_journal.py` | the experiments of the journal paper (registry; the check of the least periods) |
+| `journal_inputs.py` | writes `inputs/journal/`: time tables, safety specifications, period bounds and process safety times |
+| `journal_problems.py` | the problem files of the journal experiments, written at run time to `results/tmp/`; SafeDSE's instances and generated graphs |
 | `designs.py` | designs built with SafeSADF's composition: layouts, bindings, static orders |
 | `problems.py` | the problem files of the experiments, written at run time to `results/tmp/` |
 | `checkworker.py` | the independent checker in a process of its own, fed one design per line (optionally with units to count as late in the risk figure) |
 | `derive_sdf3.py` | inputs derived from SDF3's testbench at run time, into `build/` |
 | `make_macros.py` | `results/` to `generated/conf/` and `generated/journal/` |
-| `record_env.py` | `results/env.txt`: machine, versions, commits |
+| `record_env.py` | `results/env.txt` (conference) and `results/journal/env.txt` (journal): machine, versions, commits |
 | `inputs/` | inputs made for the experiments, each file with its source |
 | `PARAMETERS.md` | the source of every input parameter |
 | `results/conf/`, `results/journal/` | raw results, one CSV per experiment |
@@ -70,6 +73,11 @@ tar xzf prism-4.8-linux64-x86.tar.gz && mv prism-4.8-linux64-x86 prism
 (cd prism && ./install.sh) && cd ..
 ```
 
+The two papers use different versions of SafeSADF. The branch `main` pins the
+commit of the conference results (`results/env.txt`); the branch `journal`
+pins the tag `v0.1.0` (`results/journal/env.txt`). After changing the branch,
+run `git submodule update`. SDF3 is the same for both, so its build stays.
+
 The tool is not installed: `paths.py` puts `SafeSADF/src` on the import path,
 so the submodule (or the checkout named by `SAFESADF`) is always the one
 used. Every result row records the SafeSADF commit, whether that checkout had
@@ -79,6 +87,7 @@ local changes, and the SDF3 commit.
 
 ```bash
 .venv/bin/python make_macros.py          # generated/conf/, generated/journal/
+.venv/bin/python make_macros.py journal  # one of them
 ```
 
 Every number of a paper is a macro of `results-macros.tex`; none is typed by
@@ -100,7 +109,8 @@ started detached, for example
 ```bash
 .venv/bin/python harness.py --list       # the experiments
 .venv/bin/python harness.py s0           # one or more, in order
-.venv/bin/python record_env.py           # after a change of machine or versions
+.venv/bin/python record_env.py           # after a change of machine or versions; `journal` for the journal's file
+.venv/bin/python journal_inputs.py --check   # inputs/journal/ against the script that writes it
 ```
 
 | Experiment | Command | Output | Paper | Time |
@@ -120,6 +130,7 @@ started detached, for example
 | Split: the PFH of the published case-study design and of the safest design of its cost by fault unit and application, without a PST and at PST 50 under the rule | `harness.py case_split` | `results/conf/case_split.csv` | conference | seconds |
 | Execution check: the takeover latency against executions of the static orders with execution times below the WCETs and a fault unit lost at a random instant | `harness.py ec2` | `results/conf/ec2_exec.csv` | conference | about 3 min (7 processes) |
 | Dropped outputs: per C4 design the losses that leave a scenario of `uav` without output, and the risk figure where the rule (such a loss is late at every PST) changes the late units | `harness.py c4_dropped` | `results/conf/c4_dropped.csv`, `c4_dropped_risk.csv` | conference | about 15 min (7 processes) |
+| Least periods: a design with every replica firing that reaches the lower bound on the period, per application of `inputs/journal/` | `harness.py least_period` | `results/journal/least_period.csv` | journal (inputs) | minutes (8 processes, alone) |
 
 C1b reads nothing of C1a; C2 reads C1b's rows (its design set), so it runs
 after C1b. The WCET sweep runs C1b's bindings (the same variant on both
@@ -229,7 +240,8 @@ needs SDF3's source checkout (`SafeSADF/third_party/sdf3/src`), from which
 | `results/conf/c5_dtmc.csv` | C5: per design, setting and step length the single model's F_unsafe(T), F_safe(T), PFH, error bound, states, the gaps between correct outputs it realises, its periods and SafeSADF's latency computed on its scenarios, the second method's figure, the build and solve times |
 | `results/conf/ec2_exec.csv` | Execution check: per design, application, fault unit (or `none`, fault-free control), source model, time regime and seed, over 1,000 runs the checker's latency and nominal period, the simulator's due offset (over the analysis' scenario sequences, and over those the application's state machine admits) and mode periods, the cross-checks, the largest real gap and gap against the due schedule, the runs at and above the latency, the largest gap later in the post-fault mode and the decision slack |
 | `results/conf/c6_scaling.csv` | C6: per model, pattern, layout and k the nodes, fault units, scenarios, SDF3 calls, analysis, risk and check times, and SDF3's largest relative distance from the exact figures |
-| `results/env.txt` | machine, Python and packages, SafeSADF, SafeDSE and SDF3 commits, MiniZinc and its solvers |
+| `results/journal/least_period.csv` | Least periods: per application the lower bound, the exact period of the best design found, whether they are equal, the evaluation that found it, its cores and cost |
+| `results/env.txt`, `results/journal/env.txt` | machine, Python and packages, SafeSADF, SafeDSE and SDF3 commits, MiniZinc and its solvers |
 
 Every CSV ends with the provenance columns `tool_commit`, `tool_dirty`,
 `sdf3_commit`, `seconds` (wall clock of the run) and `finished` (UTC).
