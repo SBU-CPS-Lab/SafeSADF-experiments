@@ -203,3 +203,14 @@ Patterns and variants that SafeSADF's decoder offers each actor
 | case_study | Log | 0 | none |
 | case_study | Shar | 0 | none |
 | case_study | Video | 0 | none |
+
+## Pilot of the journal experiments
+
+| Parameter | Value | Source |
+|---|---|---|
+| Seed, processes | 901; 8 | method; the seed is used by no experiment and by none of SafeSADF's tuning runs |
+| Evaluations | 8 to 5,000 per configuration (column `settings`), population 50 or the whole budget where that is smaller; 200 random genomes for `sample` | method: sized for runs of a minute, longer where the trend of the cost or the first feasible design was asked |
+| Period bound, process safety time | 1.25 x the least period and two periods of it, unless the name says otherwise; `nopst`: no process safety time; `sample`: no period bound and a process safety time that binds nothing | the values of `inputs/journal/bounds.yaml` |
+| Generated graphs | seed 1, SafeSADF's default parameters | **illustrative**; `SafeSADF/tools/generate_graph.py` |
+| SDF3 models | `mp3decoder`, `fsmsadf-susan`: an io card and five channel cards; the largest actor without a self-loop at SIL 2 with the duplex standby, every other actor unprotected | times **as shipped with SDF3**; the rest **illustrative**, as C6 |
+| Exact model | SafeDSE's MiniZinc model, CP-SAT with 4 threads, limits 60 and 120 s | method |

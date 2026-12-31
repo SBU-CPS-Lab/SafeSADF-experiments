@@ -1,0 +1,4 @@
+instance,experiments,status,objective,wall_seconds,tool_commit,tool_dirty,sdf3_commit,seconds,finished
+f_both3,J1,OPTIMAL,3406,5.77,029ebf69684f68711373ef423f2a9b3b0b1a44fe,False,7486f5b328c62a064de9ed30643b1fbfa54e542b,5.815,2026-12-31T10:19:30Z
+f_both3_period_600,J1,OPTIMAL,3459,6.52,029ebf69684f68711373ef423f2a9b3b0b1a44fe,False,7486f5b328c62a064de9ed30643b1fbfa54e542b,6.579,2026-12-31T10:19:37Z
+generated_16,J2,OPTIMAL,7233,53.07,029ebf69684f68711373ef423f2a9b3b0b1a44fe,False,7486f5b328c62a064de9ed30643b1fbfa54e542b,53.416,2026-12-31T10:20:30Z

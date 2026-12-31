@@ -109,6 +109,11 @@ def configurations() -> dict[str, tuple[str, Callable[[], Path], dict]]:
     # whether the cost falls while the search converges
     add("rasta_a_long", "J3 J4 J6", _modal("rasta"), 4000)
     add("rasta_c_long", "J3", _modal("rasta", "recover"), 2000)
+    # how many evaluations the hardest cases need until a design is feasible
+    add("sobel_c_long", "J3", _modal("sobel", "recover"), 3000)
+    add("rasta_a_bound1.00_long", "J3", _modal("rasta", bound="1.00"), 3000)
+    add("jpeg_c_long", "J3", _modal("jpeg", "recover"), 2000)
+    add("rasta_c_longer", "J3", _modal("rasta", "recover"), 5000)
     return out
 
 
